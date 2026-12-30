@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HullForge.LibreMetaverse</AssemblyName>
+    <PackageId>HullForge.LibreMetaverse</PackageId>
+    <Description>Builds the Second Life mesh uploader's physics_convex block on top of HullForge: the base hull, hull-count and vertex limits, the quantized encoding, and the Analyze/Simplify controls the Second Life viewer exposes.</Description>
+    <RootNamespace>HullForge.LibreMetaverse</RootNamespace>
+    <OutputType>Library</OutputType>
+    <TargetFrameworks>netstandard2.1;net481;net8.0;net9.0;net10.0</TargetFrameworks>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <NoWarn>$(NoWarn);CS1591;CS1574</NoWarn>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <OutputPath>..\..\bin\</OutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+    <DefineConstants>TRACE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HullForge.LibreMetaverse.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HullForge\HullForge.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LibreMetaverse.Assets" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
+    <PackageReference Include="Microsoft.Bcl.HashCode" />
+  </ItemGroup>
+</Project>

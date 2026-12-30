@@ -26,7 +26,7 @@ on exactly one milestone from DESIGN.md section 10.
 - Upload sets `physics_shape_type` 0 (PRIM) when a physics model exists, else 2.
 - Official open-source viewer and Firestorm use V-HACD 4.1 with parameters Fill Mode, Voxel Resolution (200k..2M), Num Hulls (1..256, default 8), Num Vertices (3..256, default 32), Error Tolerance (default 1).
 - LibreMetaverse writes only `BoundingVerts` (no `HullList`), always sends `physics_shape_type` 2, has no public hook for a decomposition.
-- NuGet: `HullForge`, `HullForge.SecondLife`, `HullForge.Cli` free; `Concavity`, `VHACD.Net` taken.
+- NuGet: `HullForge`, `HullForge.LibreMetaverse`, `HullForge.Cli` free; `Concavity`, `VHACD.Net` taken.
 - Local SDKs: 8.0.428 and 11.0.101.
 
 ## Assumed (not yet verified)

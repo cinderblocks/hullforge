@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/HullForge/HullForge.csproj" />
+    <Project Path="src/HullForge.LibreMetaverse/HullForge.LibreMetaverse.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HullForge.Tests/HullForge.Tests.csproj" />
+    <Project Path="tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj" />
   </Folder>
 </Solution>

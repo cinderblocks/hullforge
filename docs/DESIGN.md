@@ -266,7 +266,7 @@ with 5 commits and no users, and TVGL and MIConvexHull, which do exact hulls
 only. Nothing offers pure managed approximate convex decomposition.
 
 **NuGet IDs checked on 2026-12-30 (404 = free):** `HullForge`,
-`HullForge.SecondLife`, `HullForge.Cli`, `ConvexForge`, `HullSmith`,
+`HullForge.LibreMetaverse`, `HullForge.Cli`, `ConvexForge`, `HullSmith`,
 `HullKit`, `MeshHulls`, `ConvexDecomposition`, `ConvexDecomp`,
 `ApproxConvex`, `VHACD` are free. `Concavity` and `VHACD.Net` are taken.
 GitHub has unrelated "hullforge" ship-design projects; that is a search
@@ -300,11 +300,11 @@ marked.
 | Package | Contents | Depends on |
 |---|---|---|
 | `HullForge` | `IConvexDecomposer`, `VhacdDecomposer` (managed port of V-HACD 4.1), convex hull builder, hull utilities (reduce, merge), mesh validation and repair, test-mesh generators (internal, exposed to tests) | nothing outside the BCL; `System.Memory` and `System.Numerics.Vectors` on the old targets |
-| `HullForge.SecondLife` | Second Life physics shape builder: base hull, Analyze and Simplify stage emulation, `physics_convex` encode and decode, asset patching, limits validation, `ModelPrim` conversion | `HullForge`, `LibreMetaverse.Assets` (for `ModelPrim`, `OSD`, `AssetMesh`); not the `LibreMetaverse` client package |
+| `HullForge.LibreMetaverse` | Second Life / OpenSimulator physics shape builder: base hull, Analyze and Simplify stage emulation, `physics_convex` encode and decode, asset patching, limits validation, `ModelPrim` conversion. Named for the library it extends rather than "SecondLife": the format is identical on OpenSimulator, and the name avoids Linden Lab's trademark on a published package id. | `HullForge`, `LibreMetaverse.Assets` (for `ModelPrim`, `OSD`, `AssetMesh`); not the `LibreMetaverse` client package |
 | `HullForge.Cli` | `dotnet tool` `hullforge`: OBJ or glTF in, hulls out, report | `HullForge`, `LibreMetaverse.ModelFormats` for loading |
 | later `HullForge.CoACD` | native CoACD wrapper | separate repo or folder, not in 0.x scope |
 
-No native binaries in `HullForge` or `HullForge.SecondLife`. No global
+No native binaries in `HullForge` or `HullForge.LibreMetaverse`. No global
 mutable state anywhere: a decomposer instance is immutable and thread-safe;
 each call allocates its own working set.
 
@@ -323,7 +323,7 @@ and there is no allocation per predicate.
 
 (argued) The Havok-style stages (Analyze, Simplify) and their controls
 (Method, Quality, Smooth, Retain%, Detail Scale) are Second Life UI
-concepts. They live in `HullForge.SecondLife`, implemented on top of
+concepts. They live in `HullForge.LibreMetaverse`, implemented on top of
 generic core operations: decompose with options, merge hulls to a count or
 threshold, reduce hull vertices. The core exposes V-HACD's real parameters
 under their real meanings. A generic .NET consumer never sees "Retain%".
@@ -371,10 +371,10 @@ Directory.Build.props          shared metadata, like LibreMetaverse
 Directory.Packages.props       central package versions
 global.json                    sdk 8.0, rollForward latestMajor
 src/HullForge/
-src/HullForge.SecondLife/
+src/HullForge.LibreMetaverse/
 src/HullForge.Cli/
 tests/HullForge.Tests/                 NUnit unit + property tests
-tests/HullForge.SecondLife.Tests/      round trips through LibreMetaverse
+tests/HullForge.LibreMetaverse.Tests/  round trips through LibreMetaverse
 tests/HullForge.Reference/             golden V-HACD outputs (JSON) + comparer
 benchmarks/HullForge.Benchmarks/       BenchmarkDotNet
 tools/reference-vhacd/                 CMake harness that dumps native V-HACD hulls to JSON (run by hand, output committed)
@@ -388,7 +388,7 @@ THIRD-PARTY-NOTICES.md, CHANGELOG.md, README.md, LICENSE.txt, icon.png
 ## 3. Public API
 
 Namespaces: `HullForge`, `HullForge.Vhacd`, `HullForge.Geometry`,
-`HullForge.SecondLife`. All public math types are `System.Numerics.Vector3`
+`HullForge.LibreMetaverse`. All public math types are `System.Numerics.Vector3`
 (float) or scalars; internals are `double`.
 
 ### 3.1 Core types
@@ -508,12 +508,12 @@ Open and non-manifold meshes are not errors: voxelization handles them
 Second Life adapter turns the relevant findings into advice ("open mesh:
 Close Holes recommended").
 
-### 3.3 Second Life adapter (`HullForge.SecondLife`)
+### 3.3 LibreMetaverse adapter (`HullForge.LibreMetaverse`)
 
 ```csharp
-namespace HullForge.SecondLife;
+namespace HullForge.LibreMetaverse;
 
-public static class SecondLifeLimits { public const int MaxHulls = 256; public const int MaxVerticesPerHull = 256; public const int MinVerticesPerHull = 4; }
+public static class MeshPhysicsLimits { public const int MaxHulls = 256; public const int MaxVerticesPerHull = 256; public const int MinVerticesPerHull = 4; }
 
 public sealed class PhysicsDecomposition      // what goes into one physics_convex block
 {
@@ -875,9 +875,9 @@ one with this document and STATUS.md as the only context.
 - Acceptance: `DecomposeAsync` does not block the calling thread (test with
   a single-threaded `SynchronizationContext`); docs build with zero CS1591.
 
-### M9. Second Life adapter (medium)
+### M9. LibreMetaverse adapter (medium)
 - Goal: everything in 3.3 and section 4; LibreMetaverse round trips.
-- Files: `src/HullForge.SecondLife/*`, `tests/HullForge.SecondLife.Tests/*`.
+- Files: `src/HullForge.LibreMetaverse/*`, `tests/HullForge.LibreMetaverse.Tests/*`.
 - Acceptance: section 7.5 tests; `PrimMesher` prims decompose within
   limits; encode of a 256-vertex hull writes `HullList` byte 0; a flat hull
   expands its domain and round-trips; the Havok-style mapping table in 4.2
@@ -928,7 +928,7 @@ limits, and the switch to `UploadModelAsync` with `ModelAssetOptions.PhysicsShap
 
 ## 12. Open questions for the owner
 
-1. **Package names.** Recommendation: `HullForge`, `HullForge.SecondLife`,
+1. **Package names.** Recommendation: `HullForge`, `HullForge.LibreMetaverse`,
    `HullForge.Cli` (tool command `hullforge`), and reserve the `HullForge.`
    prefix on nuget.org. Alternatives that are free: `ConvexForge`,
    `HullSmith`, `HullKit`, `MeshHulls`.
