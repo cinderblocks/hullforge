@@ -17,6 +17,14 @@
     <DefineConstants>TRACE</DefineConstants>
     <Optimize>True</Optimize>
   </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net481'">
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
+    <!-- CsCheck has no .NET Framework support (nothing past its old 2.x line); the property
+         tests that need it are excluded from this target below. -->
+    <Compile Remove="Geometry\MeshRepairPropertyTests.cs" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
