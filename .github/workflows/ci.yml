@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v?[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, ${{ matrix.dotnet }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        dotnet: ['8.0.x', '9.0.x', '10.0.x']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+      - run: dotnet restore HullForge.slnx
+      - run: dotnet build HullForge.slnx --configuration Release --no-restore
+      - name: Select the test target framework for this .NET version
+        shell: bash
+        run: |
+          case "${{ matrix.dotnet }}" in
+            8.0.x) echo "TEST_FRAMEWORK=net8.0" >> "$GITHUB_ENV" ;;
+            9.0.x) echo "TEST_FRAMEWORK=net9.0" >> "$GITHUB_ENV" ;;
+            10.0.x) echo "TEST_FRAMEWORK=net10.0" >> "$GITHUB_ENV" ;;
+          esac
+      # net481 is built on every OS (it only needs the reference assemblies) but never run here;
+      # it has no .NET runtime on Linux or macOS and is exercised manually on Windows instead.
+      - shell: bash
+        run: dotnet test HullForge.slnx --configuration Release --no-build --framework $TEST_FRAMEWORK --logger "trx;LogFileName=TestResults.trx" --verbosity normal
+
+  pack:
+    name: Pack
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore HullForge.slnx
+      # The Version property in Directory.Build.props is the single source of the package
+      # version; a tag that disagrees with it is a mistake caught here before it can publish.
+      - name: Check tag matches the project version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          project_version="$(dotnet msbuild Directory.Build.props -getProperty:Version)"
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [[ "$project_version" != "$tag_version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the project version $project_version. Update <Version> in Directory.Build.props first."
+            exit 1
+          fi
+      - run: dotnet build HullForge.slnx --configuration Release --no-restore
+      - run: dotnet pack HullForge.slnx --configuration Release --no-build --output artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: artifacts/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # gh release create
+      id-token: write   # OIDC token for NuGet trusted publishing
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: artifacts
+      # Needs a trusted publishing policy for this repository and workflow on nuget.org.
+      - name: NuGet login (OIDC)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: cinderblocks
+      # No --skip-duplicate: it reports every HTTP 409 as "already exists" and hides the
+      # server's real message, and a push that did not happen must fail the job.
+      - name: Push to nuget.org
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
