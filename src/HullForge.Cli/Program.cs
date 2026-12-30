@@ -12,7 +12,7 @@ namespace HullForge.Cli
                 return 0;
             }
 
-            Console.Error.WriteLine("The decompose command is implemented in milestone M10.");
+            Console.Error.WriteLine("Not implemented.");
             return 1;
         }
     }

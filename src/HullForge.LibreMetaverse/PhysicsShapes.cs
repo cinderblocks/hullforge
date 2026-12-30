@@ -13,7 +13,7 @@ namespace HullForge.LibreMetaverse
         /// <summary>All faces of <paramref name="prim"/> as one triangle mesh in the prim's own units.</summary>
         public static TriangleMesh ToTriangleMesh(ModelPrim prim)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         /// <summary>
@@ -23,7 +23,7 @@ namespace HullForge.LibreMetaverse
         /// </summary>
         public static IReadOnlyList<Vector3> BuildBaseHull(TriangleMesh mesh)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         public static PhysicsDecomposition Analyze(
@@ -32,12 +32,12 @@ namespace HullForge.LibreMetaverse
             IProgress<DecompositionProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         public static PhysicsDecomposition Simplify(PhysicsDecomposition input, SimplifyOptions options, CancellationToken cancellationToken = default)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         public static Task<PhysicsDecomposition> AnalyzeAsync(

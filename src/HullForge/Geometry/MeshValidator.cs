@@ -13,7 +13,7 @@ namespace HullForge.Geometry
         /// </summary>
         public static MeshValidationReport Validate(TriangleMesh mesh)
         {
-            throw new NotImplementedException("Implemented in milestone M2.");
+            throw new NotImplementedException();
         }
 
         /// <summary>
@@ -23,7 +23,7 @@ namespace HullForge.Geometry
         /// </summary>
         public static TriangleMesh Repair(TriangleMesh mesh, MeshRepairOptions options, out IReadOnlyList<MeshDiagnostic> applied)
         {
-            throw new NotImplementedException("Implemented in milestone M2.");
+            throw new NotImplementedException();
         }
     }
 }

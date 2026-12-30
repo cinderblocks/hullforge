@@ -22,7 +22,7 @@ namespace HullForge.Vhacd
             var effectiveOptions = options ?? DecompositionOptions.Default;
             effectiveOptions.Validate();
 
-            throw new NotImplementedException("Ported across milestones M2 through M7.");
+            throw new NotImplementedException();
         }
     }
 }

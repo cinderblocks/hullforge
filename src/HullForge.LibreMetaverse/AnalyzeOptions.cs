@@ -1,10 +1,6 @@
 namespace HullForge.LibreMetaverse
 {
-    /// <summary>
-    /// The controls the open-source Second Life viewer's Analyze panel exposes, one to one. See
-    /// docs/DESIGN.md section 4.2 for how <see cref="FromHavokStyle"/> maps the official viewer's
-    /// Havok-only controls onto these, and where that mapping is only approximate.
-    /// </summary>
+    /// <summary>The controls the open-source Second Life viewer's Analyze panel exposes, one to one.</summary>
     public sealed record AnalyzeOptions
     {
         public FillMode FillMode { get; init; } = FillMode.FloodFill;
@@ -19,7 +15,13 @@ namespace HullForge.LibreMetaverse
 
         public static AnalyzeOptions Default { get; } = new();
 
-        /// <summary>Expresses the official viewer's Method/Quality/Close Holes controls in these terms.</summary>
+        /// <summary>
+        /// Expresses the official (Havok) viewer's Method/Quality/Close Holes controls in these terms: Solid
+        /// maps to flood fill, Surface to surface-only, Wrap to raycast fill; Close Holes forces raycast fill
+        /// regardless of method; Preview quality maps to low resolution, High quality to high resolution. The
+        /// mapping is approximate - Havok's own "combining and overlap reduction" quality setting and its
+        /// coplanar-triangle smoothing have no equivalent in a voxel-based decomposer and are not represented.
+        /// </summary>
         public static AnalyzeOptions FromHavokStyle(HavokMethod method, HavokQuality quality, bool closeHoles)
         {
             var fillMode = closeHoles

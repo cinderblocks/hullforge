@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v?[0-9]+.[0-9]+.[0-9]+*']
   pull_request:
   workflow_dispatch:
@@ -29,9 +29,13 @@ jobs:
         dotnet: ['8.0.x', '9.0.x', '10.0.x']
     steps:
       - uses: actions/checkout@v7
+      # .slnx and the net9.0/net10.0 targets need SDK 9.0.200+; installing 10.0.x alongside
+      # matrix.dotnet guarantees that regardless of what a runner image preinstalls.
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: ${{ matrix.dotnet }}
+          dotnet-version: |
+            ${{ matrix.dotnet }}
+            10.0.x
       - run: dotnet restore HullForge.slnx
       - run: dotnet build HullForge.slnx --configuration Release --no-restore
       - name: Select the test target framework for this .NET version
@@ -42,10 +46,15 @@ jobs:
             9.0.x) echo "TEST_FRAMEWORK=net9.0" >> "$GITHUB_ENV" ;;
             10.0.x) echo "TEST_FRAMEWORK=net10.0" >> "$GITHUB_ENV" ;;
           esac
-      # net481 is built on every OS (it only needs the reference assemblies) but never run here;
-      # it has no .NET runtime on Linux or macOS and is exercised manually on Windows instead.
       - shell: bash
         run: dotnet test HullForge.slnx --configuration Release --no-build --framework $TEST_FRAMEWORK --logger "trx;LogFileName=TestResults.trx" --verbosity normal
+      # net481 has no runtime on Linux or macOS and cannot be run there; this is its only
+      # automated coverage. Runs once (not once per matrix.dotnet) since the TFM under test
+      # does not depend on which SDK built it.
+      - name: Test net481 (Windows only)
+        if: runner.os == 'Windows' && matrix.dotnet == '10.0.x'
+        shell: bash
+        run: dotnet test HullForge.slnx --configuration Release --no-build --framework net481 --logger "trx;LogFileName=TestResults-net481.trx" --verbosity normal
 
   pack:
     name: Pack

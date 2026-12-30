@@ -34,7 +34,7 @@ namespace HullForge
         /// </summary>
         public static ConvexHull Compute(ReadOnlySpan<Vector3> points, int maxVertices = int.MaxValue)
         {
-            throw new NotImplementedException("Ported in milestone M3.");
+            throw new NotImplementedException();
         }
 
         /// <summary>
@@ -42,7 +42,7 @@ namespace HullForge
         /// </summary>
         public bool TryValidate(out HullValidationError error)
         {
-            throw new NotImplementedException("Ported in milestone M3.");
+            throw new NotImplementedException();
         }
     }
 }

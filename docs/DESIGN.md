@@ -1,7 +1,8 @@
 # HullForge design
 
-Status: Phase 0 research, awaiting approval. No library code exists yet.
-Written 2026-12-30 against the sources listed in section 1.5.
+Status: approved. Written 2026-12-30 against the sources listed in
+section 1.5. See `docs/STATUS.md` for current progress against the
+milestone plan in section 10.
 
 HullForge is a pure managed C# library that does approximate convex
 decomposition of triangle meshes. Its first consumers are LibreMetaverse and

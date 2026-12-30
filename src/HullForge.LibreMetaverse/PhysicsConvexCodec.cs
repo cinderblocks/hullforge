@@ -8,18 +8,18 @@ namespace HullForge.LibreMetaverse
     {
         public static OSDMap Encode(PhysicsDecomposition decomposition)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         public static PhysicsDecomposition Decode(OSDMap block)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
 
         /// <summary>Replaces the physics_convex part of a mesh asset and recomputes the header's part offsets.</summary>
         public static byte[] ReplaceInAsset(byte[] meshAsset, OSDMap physicsConvex)
         {
-            throw new NotImplementedException("Implemented in milestone M9.");
+            throw new NotImplementedException();
         }
     }
 }
