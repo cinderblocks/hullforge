@@ -10,7 +10,9 @@ namespace HullForge.Geometry
         /// <summary>
         /// Reports manifold, flatness, degeneracy and duplicate-vertex findings. Open and non-manifold meshes
         /// are reported, not rejected: decomposition can still proceed, with <see cref="FillMode.Raycast"/>
-        /// recommended for a mesh with boundary edges.
+        /// recommended for a mesh with boundary edges. The degenerate-triangle count is measured against
+        /// <see cref="MeshRepairOptions.Default"/>'s <see cref="MeshRepairOptions.DegenerateAreaFactor"/>; a
+        /// caller using a different factor with <see cref="Repair"/> will see a different count there.
         /// </summary>
         public static MeshValidationReport Validate(TriangleMesh mesh)
         {

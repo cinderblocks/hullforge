@@ -30,8 +30,8 @@ on exactly one milestone from DESIGN.md section 10.
   box-with-hole, L-bracket, U-channel, open hemisphere, a NaN-vertex box,
   a degenerate-sliver box), each built from first principles with a
   verified (not just asserted) outward winding. CsCheck-based property
-  tests for randomized mesh corruption and repair determinism. All 45 core
-  tests pass on net8/9/10, 43 on net481 (CsCheck has no .NET Framework
+  tests for randomized mesh corruption and repair determinism. All 48 core
+  tests pass on net8/9/10, 46 on net481 (CsCheck has no .NET Framework
   support past its old 2.x line, so the two property tests are excluded
   there via a `Compile Remove` on that one file, not a dropped TFM).
 
@@ -56,7 +56,7 @@ on exactly one milestone from DESIGN.md section 10.
 - Havok parameter ranges beyond what the floater code shows (Retain% 0..1 by 0.01, Cosine% 0.9..1 by 0.001) and the Detail Scale range 0.0..0.3 from the wiki.
 - A V-HACD port with the determinism rules in DESIGN.md section 5 reproduces native hull counts exactly; coordinate equality may differ at the last bits.
 - The owner accepts a LibreMetaverse pull request (DESIGN.md 2.4 route 1).
-- `PointCloudAnalysis`'s closed-form eigenvalue solver is correct for the cases exercised by the current tests (degenerate/flat/line/point and genuine-volume meshes); it has not yet been stress-tested against pathological near-degenerate covariance matrices. Worth a dedicated property test when M3 (convex hull) starts relying on it too.
+- `PointCloudAnalysis`'s closed-form eigenvalue solver is correct for the cases exercised by the current tests: coincident/collinear/coplanar/genuine-volume point sets, a thin-but-solid plate (rank 3, not 2 - the case where an over-eager near-zero threshold would misreport), and a flat square rotated off every coordinate axis (still rank 2, not accidentally rank 3 from the rotation). It has not yet been stress-tested against pathological near-degenerate covariance matrices beyond these cases. Worth a dedicated property test when M3 (convex hull) starts relying on it too.
 
 ## Open problems
 
