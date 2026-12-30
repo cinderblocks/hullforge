@@ -488,7 +488,7 @@ public sealed record MeshRepairOptions
 {
     public bool RemoveNonFinite { get; init; } = true;        // triangles touching NaN/Inf vertices are dropped and reported
     public bool RemoveDegenerateTriangles { get; init; } = true;
-    public double DegenerateAreaFactor { get; init; } = 2e-6;  // viewer's rule: 4*area² > min(2e-4, shortest_side * factor)
+    public double DegenerateAreaFactor { get; init; } = 1e-6;  // scale-invariant: area <= factor * (triangle's own longest edge)^2 (M2: the viewer's own formula mixes units and only holds together at Second Life's narrow prim-size range; not ported into the generic core)
     public bool WeldVertices { get; init; } = true;            // V-HACD welds identical positions anyway; this reports it
     public bool ValidateIndices { get; init; } = true;         // out of range index => MeshValidationException
     public static MeshRepairOptions Default { get; }
