@@ -44,7 +44,7 @@ on exactly one milestone from DESIGN.md section 10.
 - Havok parameter ranges beyond what the floater code shows (Retain% 0..1 by 0.01, Cosine% 0.9..1 by 0.001) and the Detail Scale range 0.0..0.3 from the wiki.
 - A V-HACD port with the determinism rules in DESIGN.md section 5 reproduces native hull counts exactly; coordinate equality may differ at the last bits.
 - The owner accepts a LibreMetaverse pull request (DESIGN.md 2.4 route 1).
-- The CI workflow in `.github/workflows/ci.yml` is syntactically valid (checked with a local YAML parser) but has never run on GitHub Actions; there is no remote yet.
+- The CI workflow in `.github/workflows/ci.yml` is syntactically valid (checked with a local YAML parser) but has never run on GitHub Actions; there is no remote yet. It triggers on pushes to `master` (this repo's current branch, and the convention in the owner's other repos) and runs net481 tests on the Windows runner, the only place that TFM can execute.
 
 ## Open problems
 
