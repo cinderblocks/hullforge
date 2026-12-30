@@ -1,1 +1,8 @@
-<Solution />
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HullForge/HullForge.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HullForge.Tests/HullForge.Tests.csproj" />
+  </Folder>
+</Solution>
