@@ -705,8 +705,8 @@ property tests, BenchmarkDotNet. Goldens are plain JSON.
    sphere, torus, L-bracket, U-channel, hollow cylinder, thin plate, stair
    steps, two disjoint boxes, box with a hole, open hemisphere, a mesh with
    NaNs, a mesh with degenerate slivers, a 65k-vertex sphere, and Second Life
-   prims produced by `LibreMetaverse.PrimMesher` (BSD) in the SecondLife test
-   project.
+   prims produced by `LibreMetaverse.PrimMesher` (BSD) in the LibreMetaverse
+   test project.
 3. **Reference comparison**: `tools/reference-vhacd` builds the native
    V-HACD 4.1 test app once (CMake, by hand, not in CI) and dumps hulls for
    each fixture and option set to JSON. Committed goldens. Metrics compared:

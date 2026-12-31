@@ -47,6 +47,6 @@ port wherever that code is ported.
 - License: BSD-3-Clause
 - Copyright (c) 2006-2016, openmetaverse.co; Copyright (c) 2017-2026, Sjofn LLC
 
-Referenced as a dependency of `HullForge.SecondLife` and `HullForge.Cli`
+Referenced as a dependency of `HullForge.LibreMetaverse` and `HullForge.Cli`
 (`LibreMetaverse.Assets`, `LibreMetaverse.ModelFormats`, `LibreMetaverse.Types`).
 Not modified or redistributed in source form.

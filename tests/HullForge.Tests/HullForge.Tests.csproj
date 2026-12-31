@@ -24,6 +24,7 @@
     <!-- CsCheck has no .NET Framework support (nothing past its old 2.x line); the property
          tests that need it are excluded from this target below. -->
     <Compile Remove="Geometry\MeshRepairPropertyTests.cs" />
+    <Compile Remove="Hulls\ConvexHullPropertyTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

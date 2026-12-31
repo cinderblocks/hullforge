@@ -26,7 +26,7 @@ triangle mesh and returns generic convex hulls.
 | Package | For |
 |---|---|
 | [`HullForge`](https://www.nuget.org/packages/HullForge) | The decomposer. Generic meshes in, convex hulls out. No Second Life or other engine-specific dependency. |
-| [`HullForge.SecondLife`](https://www.nuget.org/packages/HullForge.SecondLife) | Builds the `physics_convex` block the Second Life grid expects, including the base hull, hull-count and vertex limits, and the quantized encoding. Depends on `HullForge` and `LibreMetaverse.Assets`. |
+| [`HullForge.LibreMetaverse`](https://www.nuget.org/packages/HullForge.LibreMetaverse) | Builds the `physics_convex` block the Second Life and OpenSimulator grids expect, including the base hull, hull-count and vertex limits, and the quantized encoding. Depends on `HullForge` and `LibreMetaverse.Assets`. |
 | [`HullForge.Cli`](https://www.nuget.org/packages/HullForge.Cli) | A `dotnet tool` (`hullforge`) that decomposes an OBJ or glTF file from the command line and reports hull counts, vertex counts and volume error. |
 
 ## Status

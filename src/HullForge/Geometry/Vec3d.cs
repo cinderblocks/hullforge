@@ -21,9 +21,36 @@ namespace HullForge.Geometry
             Z = z;
         }
 
+        public Vec3d(double broadcast) : this(broadcast, broadcast, broadcast)
+        {
+        }
+
         public static Vec3d FromSingle(Vector3 v) => new(v.X, v.Y, v.Z);
 
         public Vector3 ToSingle() => new((float)X, (float)Y, (float)Z);
+
+        public double this[int axis] => axis switch
+        {
+            0 => X,
+            1 => Y,
+            _ => Z,
+        };
+
+        public static Vec3d CWiseMin(Vec3d a, Vec3d b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
+
+        public static Vec3d CWiseMax(Vec3d a, Vec3d b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
+
+        public static Vec3d CWiseMul(Vec3d a, Vec3d b) => new(a.X * b.X, a.Y * b.Y, a.Z * b.Z);
+
+        /// <summary>0, 1 or 2 for whichever of X, Y, Z is largest; ties favor the lower axis index.</summary>
+        public int LongestAxis()
+        {
+            int axis = 0;
+            double max = X;
+            if (Y > max) { axis = 1; max = Y; }
+            if (Z > max) { axis = 2; }
+            return axis;
+        }
 
         public static Vec3d operator +(Vec3d a, Vec3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 
