@@ -52,6 +52,16 @@ namespace HullForge.Geometry
             return axis;
         }
 
+        /// <summary>The largest of X, Y, Z (no absolute value), and which axis it came from; ties favor the lower axis index.</summary>
+        public double MaxCoeff(out int axis)
+        {
+            axis = 0;
+            double max = X;
+            if (Y > max) { axis = 1; max = Y; }
+            if (Z > max) { axis = 2; max = Z; }
+            return max;
+        }
+
         public static Vec3d operator +(Vec3d a, Vec3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 
         public static Vec3d operator -(Vec3d a, Vec3d b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);

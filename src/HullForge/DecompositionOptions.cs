@@ -54,6 +54,16 @@ namespace HullForge
                 throw new ArgumentOutOfRangeException(nameof(Resolution), Resolution, "Must be at least 1000 voxels.");
             }
 
+            // The voxelizer's grid dimension is roughly 1.5 * Resolution^0.33 on the longest axis; this
+            // bound keeps that comfortably under ~700 per axis even for a thin, elongated mesh (where
+            // the other two axes approach the same count), well clear of where the voxel grid's flat
+            // array would risk .NET's single-object size limit. The real Second Life presets top out at
+            // 2,000,000 (Maximum), so this leaves generous headroom for a general .NET caller.
+            if (Resolution > 100_000_000)
+            {
+                throw new ArgumentOutOfRangeException(nameof(Resolution), Resolution, "Must be at most 100,000,000 voxels.");
+            }
+
             if (MinVolumeErrorPercent < 0.0)
             {
                 throw new ArgumentOutOfRangeException(nameof(MinVolumeErrorPercent), MinVolumeErrorPercent, "Must not be negative.");
