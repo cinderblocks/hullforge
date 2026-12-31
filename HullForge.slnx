@@ -7,5 +7,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/HullForge.Tests/HullForge.Tests.csproj" />
     <Project Path="tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj" />
+    <Project Path="tests/HullForge.Reference/HullForge.Reference.csproj" />
   </Folder>
 </Solution>

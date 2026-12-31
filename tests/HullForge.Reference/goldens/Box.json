@@ -1,0 +1,15 @@
+{
+  "fixture": "Box",
+  "resolution": 400000,
+  "minVolumeErrorPercent": 1,
+  "maxRecursionDepth": 10,
+  "shrinkWrap": true,
+  "fillMode": "FloodFill",
+  "maxVerticesPerHull": 64,
+  "minEdgeLength": 2,
+  "findBestPlane": false,
+  "hullCountBeforeMerge": 1,
+  "hulls": [
+    { "vertexCount": 8, "volume": 8 }
+  ]
+}

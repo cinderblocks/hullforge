@@ -1,11 +1,34 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Numerics;
 using System.Threading;
+using HullForge.Geometry;
 
 namespace HullForge.Vhacd
 {
-    /// <summary>A managed port of V-HACD 4.1. Stateless and thread-safe: a single instance may run any number of decompositions concurrently.</summary>
+    // Ported from V-HACD 4.1 (https://github.com/kmammou/v-hacd), Copyright (c) 2011 Khaled Mamou,
+    // BSD-3-Clause (see THIRD-PARTY-NOTICES.md). VHACDImpl::Compute/CopyInputMesh/PerformConvexDecomposition
+    // (lines 7112-7715), the single-threaded, no-merge path: center and scale the input to a unit
+    // cube, weld near-duplicate vertices, voxelize, recursively split the initial voxel hull
+    // (VoxelHull.cs) until every patch is done, then shrink-wrap and rescale each finished leaf back
+    // into the caller's own coordinates. DESIGN.md section 10's M5 entry scopes this out: no merge
+    // phase (HullTools/M6) and no thread pool (WorkScheduler/M7) - every leaf becomes an output hull
+    // regardless of DecompositionOptions.MaxHulls, and `m_asyncACD`'s thread-pool branch is never
+    // built, not merely disabled.
+    //
+    // Deviations from the upstream layout, none of which change which hulls a given input and options
+    // produce:
+    //  - The merge phase (`hullCount > m_params.m_maxConvexHulls`) is not ported; M6 adds it.
+    //    `DecompositionOptions.MaxHulls` therefore has no effect yet - every recursive-split leaf
+    //    becomes an output hull regardless of the configured cap, same as upstream's own "else" branch
+    //    when the pre-merge count already happens to be within the cap.
+    //  - `MaxConvexHullFragments` (upstream: 100,000, a safety valve against runaway recursion) is
+    //    ported as a plain constant, not reachable through any public option.
     public sealed class VhacdDecomposer : IConvexDecomposer
     {
+        private const int MaxConvexHullFragments = 100_000;
+
         public string Name => "V-HACD";
 
         public DecompositionResult Decompose(
@@ -22,7 +45,194 @@ namespace HullForge.Vhacd
             var effectiveOptions = options ?? DecompositionOptions.Default;
             effectiveOptions.Validate();
 
-            throw new NotImplementedException();
+            var elapsedByStage = new Dictionary<DecompositionStage, TimeSpan>();
+            var stageTimer = Stopwatch.StartNew();
+            void FinishStage(DecompositionStage stage)
+            {
+                elapsedByStage[stage] = stageTimer.Elapsed;
+                stageTimer.Restart();
+            }
+
+            TriangleMesh repaired = MeshValidator.Repair(mesh, effectiveOptions.Repair, out IReadOnlyList<MeshDiagnostic> diagnostics);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Center and scale to a unit-ish cube: every geometric stage from here through the end of
+            // the recursive split works in this normalized space, exactly like upstream's own
+            // `m_vertices`; only the final output hulls are transformed back (ScaleBackToOutputSpace).
+            ReadOnlySpan<Vector3> originalPositions = repaired.Positions.Span;
+            var boundsPoints = new Vec3d[originalPositions.Length];
+            for (int i = 0; i < originalPositions.Length; i++)
+            {
+                boundsPoints[i] = Vec3d.FromSingle(originalPositions[i]);
+            }
+
+            Bounds3d bounds = Bounds3d.FromPoints(boundsPoints);
+            Vec3d center = bounds.GetCenter();
+            double scale = bounds.GetSize().MaxCoeff(out _);
+            double recipScale = scale > 0.0 ? 1.0 / scale : 0.0;
+
+            (Vec3d[] weldedVertices, int[] weldedIndices) = WeldVertices(originalPositions, repaired.Indices.Span, center, recipScale);
+            progress?.Report(new DecompositionProgress(DecompositionStage.Voxelizing, 0, 0, "Building raycast mesh"));
+            var sourceMeshTree = new AabbTree(weldedVertices, weldedIndices);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var volume = new Volume();
+            volume.Voxelize(weldedVertices, weldedIndices, effectiveOptions.Resolution, effectiveOptions.FillMode, sourceMeshTree);
+            progress?.Report(new DecompositionProgress(DecompositionStage.Voxelizing, 100, 5, "Voxelization complete"));
+            FinishStage(DecompositionStage.Voxelizing);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var root = new VoxelHull(volume, effectiveOptions);
+            progress?.Report(new DecompositionProgress(DecompositionStage.BuildingInitialHull, 100, 10, "Initial convex hull complete"));
+            FinishStage(DecompositionStage.BuildingInitialHull);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            List<VoxelHull> finishedHulls = SplitRecursively(root, effectiveOptions, progress, cancellationToken);
+            FinishStage(DecompositionStage.SplittingHulls);
+
+            var outputHulls = new List<ConvexHull>(finishedHulls.Count);
+            for (int i = 0; i < finishedHulls.Count; i++)
+            {
+                VoxelHull leaf = finishedHulls[i];
+                if (leaf.Hull is not ConvexHullCore.Result hull)
+                {
+                    continue;
+                }
+
+                if (hull.Vertices.Length > effectiveOptions.MaxVerticesPerHull || effectiveOptions.ShrinkWrap)
+                {
+                    hull = ShrinkWrap.Apply(hull, sourceMeshTree, effectiveOptions.MaxVerticesPerHull, volume.Scale, effectiveOptions.ShrinkWrap);
+                }
+
+                outputHulls.Add(ScaleBackToOutputSpace(hull, scale, center));
+
+                if ((i & 0xFF) == 0)
+                {
+                    progress?.Report(new DecompositionProgress(
+                        DecompositionStage.FinalizingResults, (i + 1) * 100.0 / finishedHulls.Count, 90, "Finalizing results"));
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+
+            progress?.Report(new DecompositionProgress(DecompositionStage.FinalizingResults, 100, 100, "Finalized results"));
+            FinishStage(DecompositionStage.FinalizingResults);
+
+            (double meshVolume, _) = ConvexHullCore.Measure(boundsPoints, repaired.Indices.Span);
+            double hullVolumeTotal = 0;
+            foreach (ConvexHull hull in outputHulls)
+            {
+                hullVolumeTotal += hull.Volume;
+            }
+
+            double volumeErrorPercent = meshVolume != 0 ? Math.Abs(hullVolumeTotal - meshVolume) / meshVolume * 100.0 : 0.0;
+
+            var statistics = new DecompositionStatistics(
+                repaired.TriangleCount,
+                volume.DimX,
+                volume.DimY,
+                volume.DimZ,
+                finishedHulls.Count,
+                volumeErrorPercent,
+                elapsedByStage);
+
+            return new DecompositionResult(outputHulls, statistics, diagnostics);
+        }
+
+        // Upstream's own VertexIndex + GetIndex helper: welds near-duplicate vertices (granularity
+        // 0.001, no grid snapping) after normalizing into centered/unit-scaled space, and drops any
+        // triangle that degenerates to fewer than 3 distinct welded vertices.
+        private static (Vec3d[] Vertices, int[] Indices) WeldVertices(
+            ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices, Vec3d center, double recipScale)
+        {
+            var weldedIndices = new List<int>(indices.Length);
+            var index = new VertexIndex(granularity: 0.001, snapToGrid: false);
+
+            for (int t = 0; t < indices.Length; t += 3)
+            {
+                int i1 = Weld(index, positions[indices[t]], center, recipScale);
+                int i2 = Weld(index, positions[indices[t + 1]], center, recipScale);
+                int i3 = Weld(index, positions[indices[t + 2]], center, recipScale);
+
+                if (i1 == i2 || i1 == i3 || i2 == i3)
+                {
+                    continue;
+                }
+
+                weldedIndices.Add(i1);
+                weldedIndices.Add(i2);
+                weldedIndices.Add(i3);
+            }
+
+            var vertices = new Vec3d[index.VertexCount];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i] = index.Vertices[i];
+            }
+
+            return (vertices, weldedIndices.ToArray());
+        }
+
+        private static int Weld(VertexIndex index, Vector3 position, Vec3d center, double recipScale)
+        {
+            Vec3d normalized = (Vec3d.FromSingle(position) - center) * recipScale;
+            return index.GetIndex(normalized, out _);
+        }
+
+        private static List<VoxelHull> SplitRecursively(
+            VoxelHull root, DecompositionOptions options, IProgress<DecompositionProgress>? progress, CancellationToken cancellationToken)
+        {
+            var finished = new List<VoxelHull>();
+            var pending = new List<VoxelHull> { root };
+            double maxHulls = Math.Pow(2, options.MaxRecursionDepth);
+
+            while (pending.Count > 0)
+            {
+                List<VoxelHull> current = pending;
+                pending = new List<VoxelHull>();
+
+                foreach (VoxelHull hull in current)
+                {
+                    int count = current.Count + finished.Count;
+                    if (hull.IsComplete() || count > MaxConvexHullFragments)
+                    {
+                        if (hull.Hull is not null)
+                        {
+                            finished.Add(hull);
+                        }
+
+                        continue;
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    hull.PerformPlaneSplit();
+                    if (hull.ChildA is not null) pending.Add(hull.ChildA);
+                    if (hull.ChildB is not null) pending.Add(hull.ChildB);
+                }
+
+                double stageProgress = Math.Min(100.0, (finished.Count + pending.Count) * 100.0 / maxHulls);
+                progress?.Report(new DecompositionProgress(DecompositionStage.SplittingHulls, stageProgress, 50, "Splitting voxel hulls"));
+            }
+
+            return finished;
+        }
+
+        private static ConvexHull ScaleBackToOutputSpace(ConvexHullCore.Result hull, double scale, Vec3d center)
+        {
+            var rescaled = new Vec3d[hull.Vertices.Length];
+            for (int i = 0; i < rescaled.Length; i++)
+            {
+                rescaled[i] = hull.Vertices[i] * scale + center;
+            }
+
+            (double volume, Vec3d centroid) = ConvexHullCore.Measure(rescaled, hull.Indices);
+
+            var vertices = new Vector3[rescaled.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i] = rescaled[i].ToSingle();
+            }
+
+            return new ConvexHull(vertices, hull.Indices, volume, centroid.ToSingle());
         }
     }
 }

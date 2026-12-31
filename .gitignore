@@ -11,3 +11,4 @@ riderModule.iml
 *.cache
 artifacts/
 *.trx
+/tools/reference-vhacd/build/

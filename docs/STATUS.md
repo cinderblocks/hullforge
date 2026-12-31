@@ -82,6 +82,34 @@ on exactly one milestone from DESIGN.md section 10.
   resolution preset; KdTree welding including a 500-point randomized
   round-trip) bring the suite to 150 on net8/9/10, 146 on net481.
 
+- M5 (recursive decomposition, single-threaded, no merge): `VoxelHull.cs`
+  (voxel-box mesh build, split-plane search, concavity raycast, plane
+  split, completion test), `ShrinkWrap.cs` (project-then-rebuild), and
+  `VhacdDecomposer.cs` (full `Decompose`: repair, center/scale
+  normalization, vertex welding, voxelize, recursive split, per-leaf
+  shrink-wrap and rescale, statistics, progress). Also: `ConvexHullCore.cs`,
+  extracted from `ConvexHull.cs` so the many intermediate hulls one
+  decomposition computes internally stay in `Vec3d` throughout instead of
+  round-tripping through `Vector3` at every one of them (`ConvexHull.Compute`
+  now just widens its input once and narrows the final result once, calling
+  into this). Deviations from upstream, none of which change which hulls a
+  given input and options produce: the merge phase (`HullTools`, M6) is not
+  ported, so `DecompositionOptions.MaxHulls` has no effect yet and every
+  recursive-split leaf becomes an output hull; `m_asyncACD`'s thread-pool
+  branch (M7) is never built, not merely disabled; `MaxConvexHullFragments`
+  is a plain constant, not a public option. Also built this milestone:
+  `tools/reference-vhacd` (a CMake harness vendoring upstream's own
+  `VHACD.h`, forcing `m_asyncACD=false` and no merge, dumping per-hull
+  vertex count and volume to JSON) and `tests/HullForge.Reference` (OBJ
+  read/write, the golden JSON schema, path helpers), settling DESIGN.md
+  section 12's reference-goldens and test-model questions (see Open
+  problems). 10 committed OBJ fixtures and their native-V-HACD goldens
+  (Box, BoxWithHole, HollowCylinder, LBracket, Sphere, StairSteps,
+  ThinPlate, Torus, TwoDisjointBoxes, UChannel) back a hull-count-before-
+  merge comparison test that passes exactly on all 10. 7 new
+  `VhacdDecomposer` tests plus the 10-fixture golden comparison bring the
+  suite to 175 on net8/9/10, 171 on net481.
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -93,7 +121,7 @@ on exactly one milestone from DESIGN.md section 10.
 - A shared `OutputPath` across projects is unsafe when two assembly names differ only by case (see M1 note below); fixed by giving the CLI its own `AssemblyName`.
 - **A hand-packed `long` dictionary key (`(long)a << 32 | b`) for an undirected/directed edge map is a real performance trap, not just a style question.** `long.GetHashCode()` XORs the two 32-bit halves, so it hashes to essentially `a ^ b`; any mesh with a structured index pattern (any grid - a UV sphere's "next ring" edges all differ by a similar delta) collides badly and the `Dictionary` degrades toward O(n) per lookup instead of O(1). Measured on `MeshValidator.Validate` and a topology-check test helper, both using this pattern over a 130k-triangle sphere: ~15s and ~119s respectively. Switching the key to a plain `(int, int)` ValueTuple (whose `GetHashCode` mixes properly) brought both under 100ms - roughly 300x and 1200x faster for the same input. Fixed in `MeshValidator.AddEdge` (shipped code) and the test-only `MeshTopologyAssertions`. **Lesson for later milestones:** never hand-pack two ints into a `long` (or two `int`s into any single integer) as a `Dictionary`/`HashSet` key in this codebase; use a `ValueTuple` or a struct with its own `GetHashCode` via `HashCode.Combine`. This matters even more once V-HACD's own cost-matrix and merge-queue code (M6) and the AABB tree (M4) get ported, since those have the same shape of problem (many structured index pairs) at larger scale.
 - The Second Life viewer's degenerate-triangle filter (`min(0.0002, shortest_bbox_side * 0.000002)` compared against a squared-area quantity) is not dimensionally consistent (a length-ish threshold compared against a length^4 quantity) and only "works" in practice because every Second Life prim sits in a narrow, known size range. HullForge's generic core does not port this formula: `MeshRepairOptions.DegenerateAreaFactor` instead compares a triangle's area against `factor * (its own longest edge)^2`, which is properly scale-invariant per triangle and independent of the rest of the mesh. Default is `1e-6`. If the Second Life adapter (M9) ever needs to reproduce the viewer's exact filter for byte-for-byte parity testing, that formula belongs there, applied at the physics mesh's own scale, not in the generic core.
-- `System.Index`/`Range` (`arr[^1]`) requires the real `System.Index` type and does **not** fall back to a compiler-synthesized pattern on net481 even for a type with `Count`+indexer (`List<T>`); confirmed by a build error, not assumption. Avoid `^`/`..` anywhere a file might ever need to compile for net481; use `list[list.Count - 1]` etc.
+- `System.Index`/`Range` (`arr[^1]`) requires the real `System.Index` type and does **not** fall back to a compiler-synthesized pattern on net481 even for a type with `Count`+indexer (`List<T>`); confirmed by a build error, not assumption. Avoid `^`/`..` anywhere a file might ever need to compile for net481; use `list[list.Count - 1]` etc. Same trap, different BCL member: `Enum.Parse<TEnum>(string)` (the generic overload) also doesn't resolve on net481; use the non-generic `(TEnum)Enum.Parse(typeof(TEnum), value)` anywhere a file might compile for net481.
 - `dotnet pack` with `EnablePackageValidation` raises no errors for the current public API across all targeted TFMs.
 - GitHub Actions CI (`.github/workflows/ci.yml`) ran successfully on the first real push: all 9 OS/SDK test jobs green including the net481-on-Windows step, Pack succeeded, Publish correctly skipped (push, not a tag).
 - **A point the incremental hull builder accepts can later be enclosed by points added after it, and upstream's own `QuickHull::ComputeConvexHull` does not account for this**: `ConvexHull::GetVertexPool()` only ever grows, so a vertex that stops being referenced by any face (because every face touching it got replaced during a later point's insertion) stays in the array upstream copies into its output `m_vertices` regardless. Found via a 10,000-trial CsCheck property test failing `TryValidate` with `NotConvex` on an input whose hull should have passed; traced by hand-checking the Euler characteristic (V=8, F=10 - no closed triangulated 2-manifold can have that combination, since F must equal 2V-4) and then finding one vertex index absent from every face. HullForge's public `ConvexHull.Compute` now compacts the pool to only the vertices `Faces` still references and remaps indices before returning, so this is invisible to callers; documented in `ConvexHull.cs` rather than changed in the ported `JerezConvexHull` itself, since the pool's extra entries are harmless there (nothing re-reads `VertexPool` by index after the fact) and this keeps the port faithful to upstream's own field, just not to its facade's blind copy.
@@ -102,6 +130,7 @@ on exactly one milestone from DESIGN.md section 10.
 - **A literal transcription of `AABBTree`'s ray/counting formula classifies every interior voxel of every closed mesh as "outside" under `FillMode.Raycast`, for a mesh wound counter-clockwise-from-outside (`TriangleMesh`'s one, documented convention).** `IntersectRayTriTwoSided` returns `sign = d` where `d` is positive when a ray opposes the hit face's true outward normal (an "entering" hit, characteristic of a ray fired from outside toward the mesh) and negative when it aligns with that normal (an "exiting" hit) - and a ray fired from anywhere inside a closed, consistently outward-wound mesh necessarily exits through a face aligned with its own outward normal, on its very first hit, in every direction, with no exception. `Volume.RaycastFill`'s counting `TraceRay` overload treats `faceSign >= 0` as evidence for "inside" and any single `faceSign < 0` hit as immediate, overriding evidence for "outside" (`if (outsideCount) break;`, checked before the inside tally). Combined, every interior point's first ray trips the override and the voxel is marked outside - caught directly: a ray fired from a unit box's dead center outward came back `faceSign < 0`, and before the fix below, `Raycast` left a closed box's entire 50,000-resolution voxel grid with zero interior voxels (measured; `FloodFill` on the same grid gives ~132,000). Fixed by negating only the `sign` this method returns (`sign = -d`); `t`, `u`, `v`, `w` and hit/no-hit are unaffected (verified by running it the other way first - swapping the cross-product order inside the function instead - which also flips `v`/`w` through the shared `1/d` term and broke basic hit detection; that is why the fix is the single final negation, not the cross product). Every literal branch condition elsewhere in `AabbTree.cs` still matches VHACD.h exactly. Full derivation and the fix are in `AabbTree.cs`'s `IntersectRayTriTwoSided`.
   Checked whether upstream's own pipeline might feed the tree oppositely-wound triangles (which would make this a boundary-convention mismatch rather than a bug reachable from a CCW mesh): `VHACDImpl`'s own `m_AABBTree` (~line 7243) is built from `m_indices.emplace_back(i1, i2, i3)` taken directly from the user's `t.mI0/mI1/mI2`, with no winding flip anywhere found. The only two other `faceSign` consumers in VHACD.h (`ShrinkWrap`'s raycast and `VoxelHull::Raycast`, ~lines 5637 and 6378) don't branch on it - the "if the raycast hits a backface, leave the vertex alone" behavior `ShrinkWrap`'s own comment describes is not implemented in this fork's `ShrinkWrap`, which only calls `GetClosestPointWithinDistance`. So `RaycastFill`'s counting overload is the only sign-branching consumer anywhere in this header; there was no independent site to cross-check the fix against.
 - A 32-vertex cap on `SphereHighRes` (the full hull: ~65k input vertices, 4186.56 analytic-adjacent volume) keeps **77.7%** of the full hull's volume (24-vertex cap: 74.0%). This matches V-HACD's own queue-ordered (not stack-ordered) boundary-face processing, which its own comment says trades construction speed for a better-shaped reduced hull - `CalculateConvexHull3D` examines `boundaryFaces` from the back and inserts new faces at the front, confirmed to match upstream's `back()` + `push_front`. Not yet compared against native V-HACD's own capped output for the same input, since that needs M5's reference-goldens; if that comparison ever shows a materially different ratio for the same options, the likely place to look is here, not in `Googol`/`AddFace`/`CalculateConvexHull3D`'s core logic (which the determinism and validity tests already exercise hard).
+- **`VhacdDecomposer`'s pre-merge output, for a handful of its smallest leaf hulls, legitimately contains a near-zero-area (sometimes exactly zero, by exact double-precision arithmetic) triangle - this is a faithful property of V-HACD's own algorithm, not a HullForge port defect.** Found by a test asserting every output hull passes `ConvexHull.TryValidate` (threshold `1e-20f`): failed on the Sphere fixture (3 of 1228 hulls: 2 `DegenerateFace`, 1 `NotConvex`). All of the bad hulls are tiny, deep leaves of the recursive split (16-20 vertices, volume ~0.0002-0.0005 against a roughly unit-scale input) where ShrinkWrap's projection onto the source mesh lands three hull vertices on three points that are collinear (or extremely nearly so) within the geometry's own floating-point resolution. Settled, not just suspected, by extending `tools/reference-vhacd/main.cpp` with a stderr-only degenerate-face scan (`|cross(b-a,c-a)|^2 < 1e-12` - a looser threshold than `TryValidate`'s, chosen to also catch `NotConvex`-causing slivers like hull 1178's 5.25e-18, which sits between the two thresholds; this is why native's Sphere count is 5 and HullForge's own is 3, not a mismatch - over each native hull's own `m_points`/`m_triangles`, gated behind no flag so it never touches the committed JSON goldens) and running it against the native binary on Sphere: native flags the exact same hull indices with the exact same vertex-index triples HullForge's own diagnostic found (hulls 591/715/1178, tri `(16,1,7)`/`(10,6,3)`/`(10,7,0)`), an index-for-index match. The same native scan against HollowCylinder independently shows the same class of degeneracy (16 of 1401 hulls flagged, e.g. tri `(6,0,1)` on hulls 1357/1384/1397) - this side was only run against native, not cross-checked triple-for-triple against HullForge's own failures there, but it corroborates that this is a property of the algorithm's output in general, not specific to one fixture. Re-running HullForge's own repro (the same 16 points that make up Sphere hull 715, fed straight into `ConvexHullCore.TryCompute` in isolation, both in their natural order and across 2000 random re-orderings) never reproduced the degenerate face - it only appears with the exact vertex order `VoxelHull`'s raw box-hull plus `ShrinkWrap`'s projection actually produce, confirming this is about the specific projected point positions, not an order-dependent robustness gap in `JerezConvexHull`. `VhacdDecomposerTests.Every_output_hull_is_valid_and_statistics_are_self_consistent` now tolerates a small fraction of invalid hulls (`< count/50 + 1`) instead of requiring every hull to pass, with this finding recorded in the test itself; every hull's volume is still asserted positive regardless.
 
 ## Assumed (not yet verified)
 
@@ -116,29 +145,39 @@ on exactly one milestone from DESIGN.md section 10.
 
 ## Open problems
 
-- None blocking. The six questions in DESIGN.md section 12 still need the
-  owner's answers for the items not already settled in M1/M2 (Havok-style
-  presets and netstandard2.0 are settled; reference-goldens and
-  test-model sourcing remain open and are only needed starting M5).
+- None blocking. Of the six questions in DESIGN.md section 12: Havok-style
+  presets and netstandard2.0 were settled in M1/M2. Reference goldens
+  (question 5) are settled as of M5: the owner chose "build locally now"
+  (`tools/reference-vhacd`, built once by hand against a vendored
+  `VHACD.h`, goldens committed as JSON under `tests/HullForge.Reference`)
+  over a CI-built-on-demand job. Test models (question 6) are settled as
+  implemented: generated fixtures only, per DESIGN's own recommendation -
+  no CC0 model files were added. Package names (1) and the LibreMetaverse
+  PR route (2) remain open but are not needed before M9.
 
 ## Exact next step
 
-Start M5 (recursive decomposition, single-threaded, strong model) in a
-fresh session: port `VoxelHull` (voxel mesh build, split plane,
-concavity search, plane split, completion test), `ShrinkWrap`, and
-`VhacdDecomposer` end to end without the merge phase (`MaxHulls`
-unlimited path), per DESIGN.md section 10's M5 entry. This is also
-where `tools/reference-vhacd` and `tests/HullForge.Reference` need to
-exist for the first time (DESIGN.md section 12's open reference-goldens
-and test-model-sourcing questions become load-bearing here, not just
-theoretical). `AabbTree`, `Volume` and `VertexIndex` (M4) are ready to
-use as-is; watch for the same two traps M2-M4 already hit (a hand-packed
-integer key into any `Dictionary`/`HashSet`; removing an item you
-already hold a reference to from a `List`/`LinkedList` by value instead
-of by index/node), and when the first goldens land, check `FillMode.Raycast`
-specifically against the note in Assumed above before trusting any
-other mismatch is upstream's unpredictable `std::unordered_map`
-iteration order (DESIGN.md section 5) rather than this fix.
+Start M6 (hull merging) in a fresh session: port the cost-matrix-based
+merge phase (upstream's `HullTools`/`MergeConvexHulls` and the queue that
+drives `hullCount > m_params.m_maxConvexHulls` in `VHACDImpl::Compute`)
+so `DecompositionOptions.MaxHulls` finally does something - right now
+every recursive-split leaf becomes an output hull regardless of that
+setting, which is M5's explicitly scoped-out gap, not a bug. Watch for
+the same two traps M2-M5 already hit (a hand-packed integer key into any
+`Dictionary`/`HashSet`; removing an item you already hold a reference to
+from a `List`/`LinkedList` by value instead of by index/node) - the
+merge phase's own cost matrix and priority queue are exactly the kind of
+"many structured index pairs at scale" code those traps favor. The
+reference-goldens harness (`tools/reference-vhacd`) currently always
+forces `m_maxConvexHulls = 0xFFFFFFFF` so its goldens stay about pre-merge
+hull count only (DESIGN.md section 7.3); M6 will need a second comparison
+mode (or a second harness run) that lets `m_maxConvexHulls` vary, to check
+merged hull counts and which hulls got merged, not just how many existed
+before merging. Also worth a look early: the near-zero-area leaf-hull
+faces documented in Verified above are small, low-volume leaves - exactly
+the kind of hull a cost-matrix merge is likely to absorb into a neighbor,
+so M6 may make this quirk rarer in final output without any code change
+here, which would be worth confirming rather than assuming.
 
 ## Scratch references (not committed)
 

@@ -61,44 +61,19 @@ namespace HullForge
                 cloud[i] = Vec3d.FromSingle(points[i]);
             }
 
-            JerezConvexHull hull = JerezConvexHull.Build(cloud, distTol: 0.0001, maxVertices);
-            if (hull.VertexPool.Count < 4)
+            if (!ConvexHullCore.TryCompute(cloud, maxVertices, out ConvexHullCore.Result core))
             {
                 throw new ArgumentException(
                     "The points are coincident, collinear, or coplanar; no 3D convex hull exists.", nameof(points));
             }
 
-            var pooledVertices = new Vector3[hull.VertexPool.Count];
-            for (int i = 0; i < pooledVertices.Length; i++)
+            var vertices = new Vector3[core.Vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
             {
-                pooledVertices[i] = hull.VertexPool[i].ToSingle();
+                vertices[i] = core.Vertices[i].ToSingle();
             }
 
-            var pooledIndices = new int[hull.Faces.Count * 3];
-            int cursor = 0;
-            foreach (ConvexHullFace face in hull.Faces)
-            {
-                pooledIndices[cursor++] = face.Index[0];
-                pooledIndices[cursor++] = face.Index[1];
-                pooledIndices[cursor++] = face.Index[2];
-            }
-
-            // A point accepted early can later be enclosed as more points are added - it stops being
-            // referenced by any face, but the builder's pool never shrinks. Drop anything no face still
-            // points to so every returned vertex is actually on the hull, and remap indices to match.
-            (Vector3[] vertices, int[] indices) = DropUnreferencedVertices(pooledVertices, pooledIndices);
-
-            double signedVolumeTimesSix = SignedVolumeTimesSix(vertices, indices);
-            if (signedVolumeTimesSix < 0)
-            {
-                FlipWinding(indices);
-                signedVolumeTimesSix = -signedVolumeTimesSix;
-            }
-
-            double volume = signedVolumeTimesSix / 6.0;
-            Vector3 centroid = ComputeVolumetricCentroid(vertices, indices);
-
-            return new ConvexHull(vertices, indices, volume, centroid);
+            return new ConvexHull(vertices, core.Indices, core.Volume, core.Centroid.ToSingle());
         }
 
         /// <summary>
@@ -196,46 +171,6 @@ namespace HullForge
             return true;
         }
 
-        private static (Vector3[] Vertices, int[] Indices) DropUnreferencedVertices(Vector3[] vertices, int[] indices)
-        {
-            var remap = new int[vertices.Length];
-            for (int i = 0; i < remap.Length; i++)
-            {
-                remap[i] = -1;
-            }
-
-            int used = 0;
-            foreach (int index in indices)
-            {
-                if (remap[index] < 0)
-                {
-                    remap[index] = used++;
-                }
-            }
-
-            if (used == vertices.Length)
-            {
-                return (vertices, indices);
-            }
-
-            var compacted = new Vector3[used];
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                if (remap[i] >= 0)
-                {
-                    compacted[remap[i]] = vertices[i];
-                }
-            }
-
-            var remappedIndices = new int[indices.Length];
-            for (int i = 0; i < indices.Length; i++)
-            {
-                remappedIndices[i] = remap[indices[i]];
-            }
-
-            return (compacted, remappedIndices);
-        }
-
         private static void IncrementEdge(Dictionary<(int, int), int> edges, (int, int) key)
         {
             edges.TryGetValue(key, out int count);
@@ -254,35 +189,6 @@ namespace HullForge
             }
 
             return sum;
-        }
-
-        private static void FlipWinding(int[] indices)
-        {
-            for (int t = 0; t < indices.Length; t += 3)
-            {
-                (indices[t + 1], indices[t + 2]) = (indices[t + 2], indices[t + 1]);
-            }
-        }
-
-        private static Vector3 ComputeVolumetricCentroid(Vector3[] vertices, int[] indices)
-        {
-            Vec3d reference = Vec3d.FromSingle(vertices[0]);
-            Vec3d weightedSum = default;
-            double volumeSum = 0;
-
-            for (int t = 0; t < indices.Length; t += 3)
-            {
-                Vec3d a = Vec3d.FromSingle(vertices[indices[t]]);
-                Vec3d b = Vec3d.FromSingle(vertices[indices[t + 1]]);
-                Vec3d c = Vec3d.FromSingle(vertices[indices[t + 2]]);
-
-                double tetVolume = Vec3d.Dot(a - reference, Vec3d.Cross(b - reference, c - reference)) / 6.0;
-                Vec3d tetCentroid = (reference + a + b + c) * 0.25;
-                weightedSum += tetCentroid * tetVolume;
-                volumeSum += tetVolume;
-            }
-
-            return (weightedSum / volumeSum).ToSingle();
         }
     }
 }

@@ -40,5 +40,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\HullForge\HullForge.csproj" />
+    <ProjectReference Include="..\HullForge.Reference\HullForge.Reference.csproj" />
   </ItemGroup>
 </Project>

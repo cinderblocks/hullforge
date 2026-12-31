@@ -1,0 +1,16 @@
+{
+  "fixture": "LBracket",
+  "resolution": 400000,
+  "minVolumeErrorPercent": 1,
+  "maxRecursionDepth": 10,
+  "shrinkWrap": true,
+  "fillMode": "FloodFill",
+  "maxVerticesPerHull": 64,
+  "minEdgeLength": 2,
+  "findBestPlane": false,
+  "hullCountBeforeMerge": 2,
+  "hulls": [
+    { "vertexCount": 10, "volume": 2.0432692307692313 },
+    { "vertexCount": 8, "volume": 0.97115384615384615 }
+  ]
+}

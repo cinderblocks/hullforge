@@ -41,6 +41,11 @@ to Julio Jerez (Newton Dynamics), distributed under the same BSD-3-Clause
 license with a credit comment; that attribution is carried into the HullForge
 port wherever that code is ported.
 
+`tools/reference-vhacd/third_party/VHACD.h` is an unmodified copy of
+upstream's single header, used only to build the native comparison tool that
+produces `tests/HullForge.Reference`'s goldens; it is a dev-only build input,
+not part of any published HullForge package.
+
 ## LibreMetaverse
 
 - Source: https://github.com/cinderblocks/libremetaverse
