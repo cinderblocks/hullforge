@@ -48,6 +48,8 @@ namespace HullForge.Tests.Reference
                 MaxVerticesPerHull = golden.MaxVerticesPerHull,
                 MinEdgeLength = golden.MinEdgeLength,
                 FindBestPlane = golden.FindBestPlane,
+                // Narrows safely only because every golden under goldens-merged/ was dumped with -m:
+                // an unmerged one's 0xFFFFFFFF would wrap to -1 here and fail loudly in Validate().
                 MaxHulls = (int)golden.MaxConvexHulls,
             };
 
