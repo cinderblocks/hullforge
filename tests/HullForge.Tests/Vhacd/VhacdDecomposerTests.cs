@@ -86,19 +86,26 @@ namespace HullForge.Tests.Vhacd
             Assert.That(result.Diagnostics, Has.Some.Matches<MeshDiagnostic>(d => d?.Code == "NonFiniteVertex"));
         }
 
+        // System.Progress<T> posts each Report() call through the captured SynchronizationContext -
+        // the thread pool, absent one here - which can run separately-posted callbacks on different
+        // pool threads concurrently, reordering them relative to the (single-threaded, synchronous)
+        // call sequence Decompose actually made. That is a property of Progress<T>'s dispatch, not of
+        // Decompose's own reporting order, so it is the wrong tool for a test that asserts ordering:
+        // invoke the callback directly, on the calling thread, same as Decompose's own calls to it.
+        private sealed class SynchronousProgress<T>(Action<T> callback) : IProgress<T>
+        {
+            public void Report(T value) => callback(value);
+        }
+
         [Test]
         public void Overall_progress_never_decreases()
         {
             TriangleMesh mesh = MeshFixtures.Torus();
             var reports = new List<double>();
-            var progress = new Progress<DecompositionProgress>(p => reports.Add(p.OverallProgress));
+            var progress = new SynchronousProgress<DecompositionProgress>(p => reports.Add(p.OverallProgress));
             var decomposer = new VhacdDecomposer();
 
             decomposer.Decompose(mesh, progress: progress);
-            // Progress<T> marshals each report through the captured SynchronizationContext (none here,
-            // so the thread pool), which can resequence relative to the calling thread - wait for the
-            // last report to actually land before asserting the captured sequence is complete.
-            SpinWait.SpinUntil(() => reports.Count > 0 && reports[reports.Count - 1] >= 100.0, TimeSpan.FromSeconds(5));
 
             Assert.That(reports, Is.Not.Empty);
             for (int i = 1; i < reports.Count; i++)
