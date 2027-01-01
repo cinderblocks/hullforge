@@ -19,8 +19,8 @@ namespace HullForge.Vhacd
     //    which affects neither the tree shape nor any face's bounds.
     //  - `PartitionSAH`, an alternate partition upstream's own `BuildRecursive` never calls (the call
     //    is commented out; only `PartitionMedian` runs), is not ported - same precedent as
-    //    `JerezConvexHull.BuildTreeNew`. `BoundsAABB.SurfaceArea`/`Union`, which only `PartitionSAH`
-    //    used, are not ported either; nothing else in this file or `Volume.cs` calls them.
+    //    `JerezConvexHull.BuildTreeNew`. `BoundsAABB.SurfaceArea`, which only `PartitionSAH` used, is
+    //    not ported either; nothing in this file, `Volume.cs`, or `Merge.cs` calls it.
     //  - Leaf nodes reference a contiguous `(FaceOffset, FaceCount)` slice of one shared face-index
     //    array instead of upstream's raw pointer into the array `PartitionMedian` reorders in place;
     //    `FaceCount > 0` replaces the `union { m_children; m_numFaces; }` + null-faces-pointer
@@ -33,8 +33,10 @@ namespace HullForge.Vhacd
     //    `IntersectRayAABB` also leaves its output `t` untouched on a failing path, relying on the
     //    caller's own `FLT_MAX` pre-initialization; C# requires every `out` parameter assigned on
     //    every path, so this port assigns the same sentinel explicitly instead.
-    //  - `BoundsAABB.Intersects`/`Inflate`/`Volume()` are not ported: nothing in the files ported so
-    //    far calls them.
+    //  - `BoundsAABB.Intersects`/`Union`/`Inflate`/`Volume()` are ported on `Bounds3d` for `Merge.cs`'s
+    //    `DoFastCost` (M6): an inflated-box overlap test that lets the merge cost matrix skip building
+    //    an actual combined hull for most pairs. Literal transcriptions; `Inflate`'s `ratio` scales the
+    //    box's own diagonal length, not its half-size, matching upstream exactly.
     //  - `IntersectRayTriTwoSided` returns `sign = -d` rather than upstream's `sign = d`; see that
     //    method's own deviation note for why (it is the only thing in this file that is not a literal
     //    transcription of VHACD.h, and deliberately touches nothing else: t, u, v, w and hit/no-hit
@@ -70,6 +72,26 @@ namespace HullForge.Vhacd
         public Vec3d GetCenter() => (Min + Max) * 0.5;
 
         public Vec3d ClosestPoint(Vec3d p) => Vec3d.CWiseMin(Vec3d.CWiseMax(p, Min), Max);
+
+        public Bounds3d Union(Bounds3d b) => new(Vec3d.CWiseMin(Min, b.Min), Vec3d.CWiseMax(Max, b.Max));
+
+        public bool Intersects(Bounds3d b) =>
+            Min.X <= b.Max.X && b.Min.X <= Max.X &&
+            Min.Y <= b.Max.Y && b.Min.Y <= Max.Y &&
+            Min.Z <= b.Max.Z && b.Min.Z <= Max.Z;
+
+        public double Volume()
+        {
+            Vec3d d = Max - Min;
+            return d.X * d.Y * d.Z;
+        }
+
+        public Bounds3d Inflate(double ratio)
+        {
+            double inflate = (Min - Max).Length * 0.5 * ratio;
+            var delta = new Vec3d(inflate);
+            return new Bounds3d(Min - delta, Max + delta);
+        }
     }
 
     /// <summary>

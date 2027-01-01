@@ -93,7 +93,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr,
                       "Usage: reference-vhacd <fixture.obj> <golden.json> [-r resolution] [-e minVolumeErrorPercent] "
                       "[-d maxRecursionDepth] [-s shrinkWrap true/false] [-f flood|surface|raycast] "
-                      "[-v maxVerticesPerHull] [-l minEdgeLength] [-p findBestPlane true/false]\n");
+                      "[-v maxVerticesPerHull] [-l minEdgeLength] [-p findBestPlane true/false] [-m maxConvexHulls]\n");
         return 1;
     }
 
@@ -109,10 +109,10 @@ int main(int argc, char** argv)
 
     IVHACD::Parameters params;
     params.m_asyncACD = false; // DESIGN.md's M5 is explicitly single-threaded; M7 covers threading.
-    // Always forced, regardless of any -h-style flag: this harness exists to dump the PRE-merge hull
-    // count DESIGN.md section 10's M5 entry checks against ("hull count before merge equals the
-    // golden"), so merging must never run here. M6's own goldens, when that milestone needs them, are
-    // a separate concern - likely a second harness mode, not this one.
+    // Unmerged by default (no -m given): this is what DESIGN.md section 10's M5 entry checks against
+    // ("hull count before merge equals the golden"). M6 adds -m to let a golden also record the
+    // MERGED result for a given cap, dumped alongside a second, always-unmerged pass's hull count
+    // (see below) so a merged golden still states its own honest pre-merge baseline.
     params.m_maxConvexHulls = 0xFFFFFFFFu;
 
     for (int i = 3; i + 1 < argc; i += 2)
@@ -132,12 +132,15 @@ int main(int argc, char** argv)
         else if (opt == "-v") params.m_maxNumVerticesPerCH = static_cast<uint32_t>(std::stoul(val));
         else if (opt == "-l") params.m_minEdgeLength = static_cast<uint32_t>(std::stoul(val));
         else if (opt == "-p") params.m_findBestPlane = (val == "true");
+        else if (opt == "-m") params.m_maxConvexHulls = static_cast<uint32_t>(std::stoul(val));
         else
         {
             std::fprintf(stderr, "Unknown option '%s'.\n", opt.c_str());
             return 1;
         }
     }
+
+    bool merging = params.m_maxConvexHulls != 0xFFFFFFFFu;
 
     std::vector<double> flatPoints;
     flatPoints.reserve(mesh.vertices.size() * 3);
@@ -180,6 +183,34 @@ int main(int argc, char** argv)
 
     uint32_t hullCount = iface->GetNConvexHulls();
 
+    // When merging, the public interface has already discarded the pre-merge hull set by the time
+    // Compute() returns, so the only way to record an honest baseline is a second, always-unmerged
+    // pass over the same input. Not needed (and not run) in the default, unmerged case: there,
+    // `hullCount` above already IS the pre-merge count.
+    uint32_t hullCountBeforeMerge = hullCount;
+    if (merging)
+    {
+        IVHACD::Parameters unmergedParams = params;
+        unmergedParams.m_maxConvexHulls = 0xFFFFFFFFu;
+
+        IVHACD* baseline = CreateVHACD();
+        bool baselineOk = baseline->Compute(flatPoints.data(),
+                                            static_cast<uint32_t>(mesh.vertices.size()),
+                                            flatIndices.data(),
+                                            static_cast<uint32_t>(mesh.triangles.size()),
+                                            unmergedParams);
+        if (!baselineOk)
+        {
+            std::fprintf(stderr, "VHACD::Compute (unmerged baseline pass) failed or was canceled.\n");
+            baseline->Release();
+            iface->Release();
+            return 1;
+        }
+
+        hullCountBeforeMerge = baseline->GetNConvexHulls();
+        baseline->Release();
+    }
+
     // Diagnostic only - never touches the JSON golden. Flags any hull whose output triangles include
     // a near-zero-area face, to check whether HullForge's own validation failures on a few Sphere/
     // HollowCylinder leaf hulls are a port defect or an inherent property of this algorithm's output.
@@ -219,7 +250,9 @@ int main(int argc, char** argv)
     std::fprintf(out, "  \"maxVerticesPerHull\": %u,\n", params.m_maxNumVerticesPerCH);
     std::fprintf(out, "  \"minEdgeLength\": %u,\n", params.m_minEdgeLength);
     std::fprintf(out, "  \"findBestPlane\": %s,\n", params.m_findBestPlane ? "true" : "false");
-    std::fprintf(out, "  \"hullCountBeforeMerge\": %u,\n", hullCount);
+    std::fprintf(out, "  \"maxConvexHulls\": %u,\n", params.m_maxConvexHulls);
+    std::fprintf(out, "  \"hullCountBeforeMerge\": %u,\n", hullCountBeforeMerge);
+    std::fprintf(out, "  \"hullCount\": %u,\n", hullCount);
     std::fprintf(out, "  \"hulls\": [\n");
     for (uint32_t i = 0; i < hullCount; i++)
     {

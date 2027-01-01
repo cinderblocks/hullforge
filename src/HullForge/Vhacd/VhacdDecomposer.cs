@@ -19,10 +19,13 @@ namespace HullForge.Vhacd
     //
     // Deviations from the upstream layout, none of which change which hulls a given input and options
     // produce:
-    //  - The merge phase (`hullCount > m_params.m_maxConvexHulls`) is not ported; M6 adds it.
-    //    `DecompositionOptions.MaxHulls` therefore has no effect yet - every recursive-split leaf
-    //    becomes an output hull regardless of the configured cap, same as upstream's own "else" branch
-    //    when the pre-merge count already happens to be within the cap.
+    //  - The merge phase itself (cost matrix, priority queue, greedy merge) is `Merge.cs`, not inline
+    //    here - same split upstream has between `PerformConvexDecomposition`'s merge block and its own
+    //    static helpers, just as separate files instead of separate methods on one class.
+    //  - `m_overallHullVolume` (the reference volume `Merge.Concavity` divides by) is read directly off
+    //    `root.Hull` right after the initial unsplit voxel hull is built, before any plane split runs -
+    //    identical to upstream's own timing (`VHACDImpl::PerformConvexDecomposition`, right after
+    //    constructing its first `VoxelHull`).
     //  - `MaxConvexHullFragments` (upstream: 100,000, a safety valve against runaway recursion) is
     //    ported as a plain constant, not reachable through any public option.
     public sealed class VhacdDecomposer : IConvexDecomposer
@@ -83,6 +86,7 @@ namespace HullForge.Vhacd
             cancellationToken.ThrowIfCancellationRequested();
 
             var root = new VoxelHull(volume, effectiveOptions);
+            double overallHullVolume = root.Hull?.Volume ?? 0.0;
             progress?.Report(new DecompositionProgress(DecompositionStage.BuildingInitialHull, 100, 10, "Initial convex hull complete"));
             FinishStage(DecompositionStage.BuildingInitialHull);
             cancellationToken.ThrowIfCancellationRequested();
@@ -90,15 +94,35 @@ namespace HullForge.Vhacd
             List<VoxelHull> finishedHulls = SplitRecursively(root, effectiveOptions, progress, cancellationToken);
             FinishStage(DecompositionStage.SplittingHulls);
 
-            var outputHulls = new List<ConvexHull>(finishedHulls.Count);
-            for (int i = 0; i < finishedHulls.Count; i++)
+            var leaves = new List<ConvexHullCore.Result>(finishedHulls.Count);
+            foreach (VoxelHull leaf in finishedHulls)
             {
-                VoxelHull leaf = finishedHulls[i];
-                if (leaf.Hull is not ConvexHullCore.Result hull)
+                if (leaf.Hull is ConvexHullCore.Result hull)
                 {
-                    continue;
+                    leaves.Add(hull);
                 }
+            }
 
+            int hullCountBeforeMerge = leaves.Count;
+
+            IReadOnlyList<ConvexHullCore.Result> mergedHulls;
+            if (leaves.Count > effectiveOptions.MaxHulls)
+            {
+                progress?.Report(new DecompositionProgress(DecompositionStage.MergingHulls, 0, 60, "Computing hull merge cost matrix"));
+                mergedHulls = Merge.ReduceToMaxCount(leaves, effectiveOptions.MaxHulls, overallHullVolume, progress, cancellationToken);
+            }
+            else
+            {
+                mergedHulls = leaves;
+            }
+
+            progress?.Report(new DecompositionProgress(DecompositionStage.MergingHulls, 100, 80, "Finished merging hulls"));
+            FinishStage(DecompositionStage.MergingHulls);
+
+            var outputHulls = new List<ConvexHull>(mergedHulls.Count);
+            for (int i = 0; i < mergedHulls.Count; i++)
+            {
+                ConvexHullCore.Result hull = mergedHulls[i];
                 if (hull.Vertices.Length > effectiveOptions.MaxVerticesPerHull || effectiveOptions.ShrinkWrap)
                 {
                     hull = ShrinkWrap.Apply(hull, sourceMeshTree, effectiveOptions.MaxVerticesPerHull, volume.Scale, effectiveOptions.ShrinkWrap);
@@ -109,7 +133,7 @@ namespace HullForge.Vhacd
                 if ((i & 0xFF) == 0)
                 {
                     progress?.Report(new DecompositionProgress(
-                        DecompositionStage.FinalizingResults, (i + 1) * 100.0 / finishedHulls.Count, 90, "Finalizing results"));
+                        DecompositionStage.FinalizingResults, (i + 1) * 100.0 / mergedHulls.Count, 90, "Finalizing results"));
                     cancellationToken.ThrowIfCancellationRequested();
                 }
             }
@@ -131,7 +155,7 @@ namespace HullForge.Vhacd
                 volume.DimX,
                 volume.DimY,
                 volume.DimZ,
-                finishedHulls.Count,
+                hullCountBeforeMerge,
                 volumeErrorPercent,
                 elapsedByStage);
 

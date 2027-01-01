@@ -50,9 +50,17 @@ namespace HullForge.Reference
         [JsonPropertyName("findBestPlane")]
         public bool FindBestPlane { get; set; }
 
-        /// <summary>The hull count V-HACD produced before its merge phase (<c>m_maxConvexHulls</c> set high enough to skip merging entirely): what DESIGN.md's M5 acceptance compares against.</summary>
+        /// <summary>The <c>m_maxConvexHulls</c> cap this run actually used. Absent (0) in a golden dumped before M6 added merging: those are all the unmerged case, equivalent to <see cref="int.MaxValue"/>.</summary>
+        [JsonPropertyName("maxConvexHulls")]
+        public long MaxConvexHulls { get; set; }
+
+        /// <summary>The hull count V-HACD produced before its merge phase ran - always from a second, always-unmerged pass when <see cref="MaxConvexHulls"/> is finite, since the public interface does not retain the pre-merge set once Compute() has merged it away. What DESIGN.md's M5 acceptance compares against, and a merged golden's own honest baseline.</summary>
         [JsonPropertyName("hullCountBeforeMerge")]
         public int HullCountBeforeMerge { get; set; }
+
+        /// <summary>The hull count actually dumped in <see cref="Hulls"/>: equal to <see cref="HullCountBeforeMerge"/> when unmerged, smaller when the merge phase ran. Absent (0) in a golden dumped before M6 added this field, same as <see cref="MaxConvexHulls"/>.</summary>
+        [JsonPropertyName("hullCount")]
+        public int HullCount { get; set; }
 
         [JsonPropertyName("hulls")]
         public List<VhacdGoldenHull> Hulls { get; set; } = new();

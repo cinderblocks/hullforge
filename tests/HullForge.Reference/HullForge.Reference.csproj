@@ -25,6 +25,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="goldens\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="goldens-merged\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The OBJ fixtures live under tools/reference-vhacd/fixtures, the native harness's own input
          directory, so there is exactly one copy; linked in here under the same relative layout so
          both the harness and these tests read identical bytes (see GoldenFixtures.cs). -->

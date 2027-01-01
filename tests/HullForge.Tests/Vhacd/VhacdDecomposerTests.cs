@@ -44,9 +44,10 @@ namespace HullForge.Tests.Vhacd
             DecompositionResult result = decomposer.Decompose(mesh);
 
             Assert.That(result.Hulls, Is.Not.Empty, $"[{fixtureName}]");
-            // M5 has no merge phase yet (DESIGN.md section 10's M5 entry): every recursive-split leaf
-            // becomes an output hull, so these are always equal until M6 adds merging.
-            Assert.That(result.Hulls.Count, Is.EqualTo(result.Statistics.HullCountBeforeMerge), $"[{fixtureName}]");
+            // The merge phase (M6) reduces the pre-merge leaf count toward DecompositionOptions.MaxHulls
+            // (default 64); it never increases hull count, and never merges below 1.
+            Assert.That(result.Hulls.Count, Is.LessThanOrEqualTo(result.Statistics.HullCountBeforeMerge), $"[{fixtureName}]");
+            Assert.That(result.Hulls.Count, Is.LessThanOrEqualTo(DecompositionOptions.Default.MaxHulls), $"[{fixtureName}]");
             Assert.That(result.Statistics.InputTriangleCount, Is.EqualTo(mesh.TriangleCount), $"[{fixtureName}]");
             Assert.That(result.Statistics.VoxelGridDimensionX, Is.GreaterThan(0), $"[{fixtureName}]");
             Assert.That(result.Statistics.VoxelGridDimensionY, Is.GreaterThan(0), $"[{fixtureName}]");
@@ -159,9 +160,65 @@ namespace HullForge.Tests.Vhacd
         }
 
         [Test]
+        public void Two_runs_with_merging_produce_the_same_hulls_in_the_same_order()
+        {
+            TriangleMesh mesh = MeshFixtures.HollowCylinder();
+            var options = new DecompositionOptions { MaxHulls = 8 };
+            var decomposer = new VhacdDecomposer();
+
+            DecompositionResult first = decomposer.Decompose(mesh, options);
+            DecompositionResult second = decomposer.Decompose(mesh, options);
+
+            Assert.That(first.Hulls.Count, Is.LessThanOrEqualTo(8));
+            Assert.That(second.Hulls.Count, Is.EqualTo(first.Hulls.Count));
+            for (int i = 0; i < first.Hulls.Count; i++)
+            {
+                Assert.That(second.Hulls[i].Vertices.ToArray(), Is.EqualTo(first.Hulls[i].Vertices.ToArray()), $"hull {i}");
+                Assert.That(second.Hulls[i].Volume, Is.EqualTo(first.Hulls[i].Volume), $"hull {i}");
+            }
+        }
+
+        [Test]
         public void Decompose_rejects_a_null_mesh()
         {
             Assert.Throws<ArgumentNullException>(() => new VhacdDecomposer().Decompose(null!));
+        }
+
+        [Test]
+        public void MaxHulls_of_one_merges_disjoint_pieces_into_a_single_hull()
+        {
+            TriangleMesh mesh = MeshFixtures.TwoDisjointBoxes();
+            var decomposer = new VhacdDecomposer();
+
+            DecompositionResult result = decomposer.Decompose(mesh, new DecompositionOptions { MaxHulls = 1 });
+
+            Assert.That(result.Hulls.Count, Is.EqualTo(1));
+            Assert.That(result.Statistics.HullCountBeforeMerge, Is.GreaterThan(1));
+            Assert.That(result.Hulls[0].TryValidate(out var error), Is.True, error.ToString());
+            Assert.That(result.Hulls[0].Volume, Is.GreaterThan(0.0));
+        }
+
+        [Test]
+        public void A_lower_MaxHulls_never_increases_the_final_hull_count()
+        {
+            // BoxWithHole (76 pre-merge leaves), not Sphere (1228): this only needs a fixture whose
+            // pre-merge count exceeds the cap at all, and MergedGoldenComparisonTests already spends
+            // the time on Sphere/Torus/HollowCylinder to check merge quality, not just this count
+            // relationship.
+            TriangleMesh mesh = MeshFixtures.BoxWithHole();
+            var decomposer = new VhacdDecomposer();
+
+            DecompositionResult unlimited = decomposer.Decompose(mesh, new DecompositionOptions { MaxHulls = int.MaxValue });
+            DecompositionResult capped = decomposer.Decompose(mesh, new DecompositionOptions { MaxHulls = 8 });
+
+            Assert.That(unlimited.Statistics.HullCountBeforeMerge, Is.EqualTo(unlimited.Hulls.Count));
+            Assert.That(capped.Hulls.Count, Is.LessThanOrEqualTo(8));
+            Assert.That(capped.Hulls.Count, Is.LessThanOrEqualTo(unlimited.Hulls.Count));
+
+            foreach (HullForge.ConvexHull hull in capped.Hulls)
+            {
+                Assert.That(hull.Volume, Is.GreaterThan(0.0));
+            }
         }
     }
 }

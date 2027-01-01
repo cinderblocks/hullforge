@@ -1,6 +1,6 @@
 # HullForge status
 
-Last updated: 2026-12-30 (M4 complete).
+Last updated: 2027-01-01 (M6 complete).
 
 A new session should read `docs/DESIGN.md` first, then this file, and work
 on exactly one milestone from DESIGN.md section 10.
@@ -110,6 +110,45 @@ on exactly one milestone from DESIGN.md section 10.
   `VhacdDecomposer` tests plus the 10-fixture golden comparison bring the
   suite to 175 on net8/9/10, 171 on net481.
 
+- M6 (merge phase and finalization): `src/HullForge/Vhacd/Merge.cs` (cost
+  matrix, a hand-rolled binary min-heap standing in for
+  `std::priority_queue` since none of net481/netstandard2.0 has
+  `System.Collections.Generic.PriorityQueue`, greedy merge down to
+  `DecompositionOptions.MaxHulls`, deterministic tie-break on `(idA, idB)`
+  per DESIGN.md section 5 rule 2) and the public `HullTools` (`Reduce`,
+  `Combine`, `MergeToCount`, `MergeByConcavity`, `Concavity`), implemented
+  for real on top of it. `VhacdDecomposer.Decompose` now runs every M5 leaf
+  through `Merge.ReduceToMaxCount` before the existing per-hull shrink-wrap/
+  rescale loop, so `MaxHulls` finally does something; `Bounds3d` (in
+  `AabbTree.cs`) gained `Union`/`Intersects`/`Volume()`/`Inflate` for the
+  merge cost matrix's fast (no-combined-hull-built) path. Deviations from
+  upstream, none of which change which hulls a given input and options
+  merge into beyond exact-concavity-tie ordering (documented in `Merge.cs`'s
+  own header): `std::unordered_map<uint32_t, ConvexHull*>` becomes a
+  `SortedDictionary<int, Hull>` keyed by the same creation id upstream's own
+  `m_meshId` assigns, so the two places upstream iterates that map (the
+  re-cost loop and finalization) stop depending on hash order; `Concavity`
+  returns `+Infinity` instead of upstream's unguarded `NaN` for a
+  zero-reference-volume division. `tools/reference-vhacd` gained a `-m
+  <maxConvexHulls>` flag (and, when given, a second always-unmerged
+  `Compute()` pass purely to record an honest pre-merge baseline, since the
+  public `IVHACD` interface discards the pre-merge hull set once `Compute()`
+  has merged it away) to produce goldens with the merge phase actually
+  running. New goldens under `tests/HullForge.Reference/goldens-merged/`
+  for the four committed fixtures whose *unmerged* hull count exceeds
+  `DecompositionOptions.Default.MaxHulls` (64) - BoxWithHole (76),
+  HollowCylinder (1401), Sphere (1228), Torus (1561) - back a new
+  post-merge hull-count comparison test that passes exactly on all four;
+  the other six fixtures never exercise the merge phase at the default cap,
+  so a merged golden for them would test nothing past M5's own comparison.
+  The merged comparison checks both hull count (structurally guaranteed to
+  match once the pre-merge count does, so only an off-by-one-class defect
+  would fail it) and total merged volume, order-insensitively, within 2%
+  (observed deltas 0.0008%-1.21% across the four) - the volume check is the
+  one that would actually catch a wrong cost function or a broken fast-cost
+  path. 11 new `HullTools`/`VhacdDecomposer` tests plus the 4-fixture merged
+  golden comparison bring the suite to 190 on net8/9/10, 186 on net481.
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -132,12 +171,14 @@ on exactly one milestone from DESIGN.md section 10.
 - A 32-vertex cap on `SphereHighRes` (the full hull: ~65k input vertices, 4186.56 analytic-adjacent volume) keeps **77.7%** of the full hull's volume (24-vertex cap: 74.0%). This matches V-HACD's own queue-ordered (not stack-ordered) boundary-face processing, which its own comment says trades construction speed for a better-shaped reduced hull - `CalculateConvexHull3D` examines `boundaryFaces` from the back and inserts new faces at the front, confirmed to match upstream's `back()` + `push_front`. Not yet compared against native V-HACD's own capped output for the same input, since that needs M5's reference-goldens; if that comparison ever shows a materially different ratio for the same options, the likely place to look is here, not in `Googol`/`AddFace`/`CalculateConvexHull3D`'s core logic (which the determinism and validity tests already exercise hard).
 - **`VhacdDecomposer`'s pre-merge output, for a handful of its smallest leaf hulls, legitimately contains a near-zero-area (sometimes exactly zero, by exact double-precision arithmetic) triangle - this is a faithful property of V-HACD's own algorithm, not a HullForge port defect.** Found by a test asserting every output hull passes `ConvexHull.TryValidate` (threshold `1e-20f`): failed on the Sphere fixture (3 of 1228 hulls: 2 `DegenerateFace`, 1 `NotConvex`). All of the bad hulls are tiny, deep leaves of the recursive split (16-20 vertices, volume ~0.0002-0.0005 against a roughly unit-scale input) where ShrinkWrap's projection onto the source mesh lands three hull vertices on three points that are collinear (or extremely nearly so) within the geometry's own floating-point resolution. Settled, not just suspected, by extending `tools/reference-vhacd/main.cpp` with a stderr-only degenerate-face scan (`|cross(b-a,c-a)|^2 < 1e-12` - a looser threshold than `TryValidate`'s, chosen to also catch `NotConvex`-causing slivers like hull 1178's 5.25e-18, which sits between the two thresholds; this is why native's Sphere count is 5 and HullForge's own is 3, not a mismatch - over each native hull's own `m_points`/`m_triangles`, gated behind no flag so it never touches the committed JSON goldens) and running it against the native binary on Sphere: native flags the exact same hull indices with the exact same vertex-index triples HullForge's own diagnostic found (hulls 591/715/1178, tri `(16,1,7)`/`(10,6,3)`/`(10,7,0)`), an index-for-index match. The same native scan against HollowCylinder independently shows the same class of degeneracy (16 of 1401 hulls flagged, e.g. tri `(6,0,1)` on hulls 1357/1384/1397) - this side was only run against native, not cross-checked triple-for-triple against HullForge's own failures there, but it corroborates that this is a property of the algorithm's output in general, not specific to one fixture. Re-running HullForge's own repro (the same 16 points that make up Sphere hull 715, fed straight into `ConvexHullCore.TryCompute` in isolation, both in their natural order and across 2000 random re-orderings) never reproduced the degenerate face - it only appears with the exact vertex order `VoxelHull`'s raw box-hull plus `ShrinkWrap`'s projection actually produce, confirming this is about the specific projected point positions, not an order-dependent robustness gap in `JerezConvexHull`. `VhacdDecomposerTests.Every_output_hull_is_valid_and_statistics_are_self_consistent` now tolerates a small fraction of invalid hulls (`< count/50 + 1`) instead of requiring every hull to pass, with this finding recorded in the test itself; every hull's volume is still asserted positive regardless.
 - **CI found two test-only defects M5's local runs never surfaced, both fixed without touching `VhacdDecomposer` itself.** First push to CI after M5 landed: `Cancellation_stops_within_a_reasonable_time_on_a_large_fixture`'s 500ms budget failed on 7 of 9 jobs, up to 2296ms on windows/net481 - measured a full, uncancelled run of the same fixture locally at ~3.9s, confirming cancellation itself was landing correctly and the budget was simply too tight for shared CI runners; raised to 10s (the test's real correctness check is `Assert.ThrowsAsync<OperationCanceledException>`, which a missing checkpoint fails outright regardless of timing - the duration bound only catches a checkpoint so sparse the run stays uninterruptible for seconds). Second push (after that fix): `Overall_progress_never_decreases` failed on ubuntu/net10.0 only, one report of `50.0` appearing after one of `90.0`. Not a `VhacdDecomposer` bug: the test used `System.Progress<T>`, which (absent a captured `SynchronizationContext`, true in a test) posts each `Report()` call to the thread pool rather than invoking it inline - separately-posted callbacks can then run on different pool threads concurrently, reordering them relative to `Decompose`'s own synchronous, single-threaded call sequence. Fixed by replacing it with a trivial synchronous `IProgress<T>` that invokes its callback directly on the calling thread, matching how `Decompose` actually calls it; this also let the `SpinWait`-based "wait for the async callback to catch up" workaround be removed entirely, since there is no longer anything async to wait for. **Lesson for later milestones:** `System.Progress<T>` is the wrong tool for any test asserting an ordering or completeness property across its reports; plain `IProgress<T>` plus a direct callback is both simpler and actually testable.
+- **M6's merge phase reproduces native V-HACD's own merged result**, on all four committed fixtures whose unmerged count exceeds the default `MaxHulls` (BoxWithHole 76->64, HollowCylinder 1401->64, Sphere 1228->64, Torus 1561->64) - settled by `MergedGoldenComparisonTests`, not assumed. Hull count matching is structurally guaranteed once the pre-merge count matches (each successful merge reduces it by exactly one), so the real check is total merged volume, summed order-insensitively so the merge queue's own tie-break (`(idA, idB)`, DESIGN.md section 5 rule 2 - a documented, deliberate divergence from `std::priority_queue`'s unspecified ordering among exactly-equal concavities) cannot flake it: within 0.0008% for Sphere, 1.21% for the worst case (Torus), comfortably inside DESIGN.md section 7.3's 0.5-point volume-error tolerance band applied to the *merge step itself* rather than against the original mesh. Per-hull vertex counts are not compared; which hulls merge among several tied candidates can still differ from native even when total volume matches closely.
+- Generating those four merged goldens also answered M5's own open question about itself: native V-HACD's degenerate-face scan (`tools/reference-vhacd/main.cpp`, M5) flags 0 of 64 hulls on every one of the four fixtures post-merge, versus the nonzero fraction already documented pre-merge above (Sphere 5/1228, HollowCylinder 16/1401) - the merge phase does absorb the tiny, near-degenerate leaf hulls that the recursive split alone produces, exactly as guessed, not merely plausibly.
 
 ## Assumed (not yet verified)
 
 - The simulator rejects or truncates more than 256 hulls (wiki statement only).
 - Havok parameter ranges beyond what the floater code shows (Retain% 0..1 by 0.01, Cosine% 0.9..1 by 0.001) and the Detail Scale range 0.0..0.3 from the wiki.
-- A V-HACD port with the determinism rules in DESIGN.md section 5 reproduces native hull counts exactly; coordinate equality may differ at the last bits.
+- A V-HACD port with the determinism rules in DESIGN.md section 5 reproduces native hull counts exactly; coordinate equality may differ at the last bits. M6 verified the *merged* count on the four fixtures where merging actually runs at the default cap (see Verified above); pre-merge counts were already verified in M5 on all ten. Exact post-merge coordinate/vertex-count equality is still not asserted, for the tie-break reason given there.
 - The owner accepts a LibreMetaverse pull request (DESIGN.md 2.4 route 1).
 - `PointCloudAnalysis`'s closed-form eigenvalue solver is correct for the cases exercised by the current tests: coincident/collinear/coplanar/genuine-volume point sets, a thin-but-solid plate (rank 3, not 2 - the case where an over-eager near-zero threshold would misreport), and a flat square rotated off every coordinate axis (still rank 2, not accidentally rank 3 from the rotation). It has not yet been stress-tested against pathological near-degenerate covariance matrices beyond these cases.
 - `Googol`'s exact-arithmetic fallback is correct for the cases `GoogolTests` exercises directly (round-trip conversion across a wide range of magnitudes including subnormals, and `+`/`-`/`*` agreement with `double` arithmetic on well-conditioned inputs) and is implicitly exercised by the 10,000-trial random-point-cloud property test (which would surface a wrong orientation sign as a `TryValidate` failure, same as the orphan-vertex bug it already caught once). It has not been tested against a hand-constructed input engineered to land exactly on the `ConvexHullFace.Evaluate` fallback boundary (where the fast double determinant's own error bound is inconclusive) - worth one if a future milestone's reference-parity testing ever turns up a sign disagreement traceable there.
@@ -158,27 +199,33 @@ on exactly one milestone from DESIGN.md section 10.
 
 ## Exact next step
 
-Start M6 (hull merging) in a fresh session: port the cost-matrix-based
-merge phase (upstream's `HullTools`/`MergeConvexHulls` and the queue that
-drives `hullCount > m_params.m_maxConvexHulls` in `VHACDImpl::Compute`)
-so `DecompositionOptions.MaxHulls` finally does something - right now
-every recursive-split leaf becomes an output hull regardless of that
-setting, which is M5's explicitly scoped-out gap, not a bug. Watch for
-the same two traps M2-M5 already hit (a hand-packed integer key into any
-`Dictionary`/`HashSet`; removing an item you already hold a reference to
-from a `List`/`LinkedList` by value instead of by index/node) - the
-merge phase's own cost matrix and priority queue are exactly the kind of
-"many structured index pairs at scale" code those traps favor. The
-reference-goldens harness (`tools/reference-vhacd`) currently always
-forces `m_maxConvexHulls = 0xFFFFFFFF` so its goldens stay about pre-merge
-hull count only (DESIGN.md section 7.3); M6 will need a second comparison
-mode (or a second harness run) that lets `m_maxConvexHulls` vary, to check
-merged hull counts and which hulls got merged, not just how many existed
-before merging. Also worth a look early: the near-zero-area leaf-hull
-faces documented in Verified above are small, low-volume leaves - exactly
-the kind of hull a cost-matrix merge is likely to absorb into a neighbor,
-so M6 may make this quirk rarer in final output without any code change
-here, which would be worth confirming rather than assuming.
+Start M7 (deterministic parallelism) in a fresh session: a bounded fork-
+join scheduler (`src/HullForge/Vhacd/WorkScheduler.cs`) for the three
+parallel sites DESIGN.md section 5 names (the plane-split batch, the merge
+cost matrix, and the per-merge re-costing loop - the latter two now exist,
+in `Merge.cs`, as the single-threaded loops M7 needs to parallelize without
+changing their output), wiring `DecompositionOptions.MaxDegreeOfParallelism`
+through to it. Acceptance per DESIGN.md: byte-identical results at 1/2/4/
+max threads for every fixture and option set (the existing determinism
+tests - `Two_runs_of_the_same_input_and_options_produce_the_same_hulls`,
+M6's own `Two_runs_with_merging_produce_the_same_hulls_in_the_same_order`
+- are the single-threaded half of that; the multi-thread-vs-single-thread
+comparison is new); cross-OS hashes committed and checked in CI; at least
+2x speed-up on the 65k sphere with 4 threads; no thread leaks; cancellation
+while parallel joins cleanly. Watch for the same two traps M2-M6 already
+hit (a hand-packed integer key into any `Dictionary`/`HashSet`; removing an
+item you already hold a reference to from a `List`/`LinkedList` by value
+instead of by index/node) - a fork-join scheduler's own result-slot
+bookkeeping is a new place for the second one to recur. `Merge.cs`'s cost
+matrix is the obvious parallel site to start with (`PushPairCost` for each
+`(i, j)` pair is already a pure function of its two inputs and the shared
+`overallHullVolume`, with no shared mutable state, so the pairs are
+trivially independent tasks); the per-merge re-cost loop's tasks are
+likewise independent of each other but must all finish (join) before the
+single next `TryPopNextValidPair`/merge step reads the heap, same ordering
+DESIGN.md section 5 rule 3 already requires. The plane-split batch
+(`VhacdDecomposer.SplitRecursively`'s `current` list, M5) is a second,
+separate site with the same shape.
 
 ## Scratch references (not committed)
 
