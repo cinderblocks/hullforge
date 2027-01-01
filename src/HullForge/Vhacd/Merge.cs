@@ -10,8 +10,9 @@ namespace HullForge.Vhacd
     // (lines 7461-7714: the cost-matrix / priority-queue / greedy-merge loop) and its helpers
     // ComputeConvexHullVolume, ComputeConcavity, DoFastCost, PerformMergeCostTask,
     // ComputeCombinedConvexHull, ComputeReducedConvexHull, GetHull/RemoveHull, AddCostToPriorityQueue
-    // (lines 7307-7911). Single-threaded only; the thread-pool branch (`m_threadPool`) is M7's concern,
-    // same as VoxelHull and VhacdDecomposer.
+    // (lines 7307-7911). The cost matrix and the per-merge re-cost loop run through `WorkScheduler`
+    // (M7) rather than upstream's own `m_threadPool`/`ThreadPool`, replaced outright per DESIGN.md
+    // section 1.4 - see that file's own header for what the replacement guarantees.
     //
     // Deviations from upstream, none of which change which hulls a given input and option set merges
     // into (beyond exact-tie ordering, covered below):
@@ -119,6 +120,7 @@ namespace HullForge.Vhacd
             IReadOnlyList<ConvexHullCore.Result> leaves,
             int maxHulls,
             double overallHullVolume,
+            int maxDegreeOfParallelism,
             IProgress<DecompositionProgress>? progress,
             CancellationToken cancellationToken)
         {
@@ -128,7 +130,7 @@ namespace HullForge.Vhacd
             }
 
             (SortedDictionary<int, Hull> hulls, BinaryHeap<HullPair> heap, int nextId) =
-                BuildInitialCostMatrix(leaves, overallHullVolume, cancellationToken);
+                BuildInitialCostMatrix(leaves, overallHullVolume, maxDegreeOfParallelism, cancellationToken);
 
             int startCount = hulls.Count;
             int maxMergeCount = startCount - maxHulls;
@@ -142,7 +144,7 @@ namespace HullForge.Vhacd
                     break; // the queue ran out before reaching the target - matches upstream's own `!m_hullPairQueue.empty()` guard.
                 }
 
-                if (!MergeInto(hulls, heap, ref nextId, a, b, overallHullVolume))
+                if (!MergeInto(hulls, heap, ref nextId, a, b, overallHullVolume, maxDegreeOfParallelism, cancellationToken))
                 {
                     continue; // degenerate combine (unreachable for two genuine 3D hulls in practice); drop this pair and try the next.
                 }
@@ -160,10 +162,11 @@ namespace HullForge.Vhacd
             IReadOnlyList<ConvexHullCore.Result> leaves,
             double maxConcavity,
             double overallHullVolume,
+            int maxDegreeOfParallelism,
             CancellationToken cancellationToken)
         {
             (SortedDictionary<int, Hull> hulls, BinaryHeap<HullPair> heap, int nextId) =
-                BuildInitialCostMatrix(leaves, overallHullVolume, cancellationToken);
+                BuildInitialCostMatrix(leaves, overallHullVolume, maxDegreeOfParallelism, cancellationToken);
 
             while (true)
             {
@@ -179,7 +182,7 @@ namespace HullForge.Vhacd
                     break; // the heap's own ordering guarantees nothing cheaper remains unprocessed.
                 }
 
-                if (!MergeInto(hulls, heap, ref nextId, a, b, overallHullVolume))
+                if (!MergeInto(hulls, heap, ref nextId, a, b, overallHullVolume, maxDegreeOfParallelism, cancellationToken))
                 {
                     continue;
                 }
@@ -189,7 +192,7 @@ namespace HullForge.Vhacd
         }
 
         private static (SortedDictionary<int, Hull> Hulls, BinaryHeap<HullPair> Heap, int NextId) BuildInitialCostMatrix(
-            IReadOnlyList<ConvexHullCore.Result> leaves, double overallHullVolume, CancellationToken cancellationToken)
+            IReadOnlyList<ConvexHullCore.Result> leaves, double overallHullVolume, int maxDegreeOfParallelism, CancellationToken cancellationToken)
         {
             var hulls = new SortedDictionary<int, Hull>();
             for (int i = 0; i < leaves.Count; i++)
@@ -197,22 +200,52 @@ namespace HullForge.Vhacd
                 hulls[i] = Hull.Create(i, leaves[i]);
             }
 
-            var heap = new BinaryHeap<HullPair>(HullPairComparer.Instance);
-            for (int i = 1; i < leaves.Count; i++)
+            // The (i, j) pairs (1 <= i < n, 0 <= j < i) are addressed by a single flat index so
+            // WorkScheduler can hand them out one at a time; FlatIndexToPair inverts the same
+            // triangular-number enumeration upstream's own nested loop (i from 1.., j from 0..i-1)
+            // walks, without ever materializing an O(n^2) array of index pairs (n can be in the
+            // thousands, so that array alone would be several megabytes for no reason - only the
+            // per-pair cost actually needs to outlive the parallel step, in `costs` below).
+            int n = leaves.Count;
+            long pairCount = (long)n * (n - 1) / 2;
+            if (pairCount > int.MaxValue)
             {
-                if ((i & 0xFF) == 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
+                // WorkScheduler.ForEach takes an int count; n*(n-1)/2 overflows it once n exceeds
+                // ~65,536. VhacdDecomposer's own MaxConvexHullFragments (100,000) sits above that, so
+                // this is reachable at that safety valve's ceiling, not just a theoretical bound - fail
+                // loudly here rather than silently handing WorkScheduler a wrapped-negative count (which
+                // would return immediately and leave the cost matrix, and so the merge, silently empty).
+                throw new InvalidOperationException(
+                    $"Too many hulls to merge ({n}): the cost matrix has {pairCount} pairs, more than WorkScheduler can index.");
+            }
 
-                Hull a = hulls[i];
-                for (int j = 0; j < i; j++)
+            var costs = new HullPair?[pairCount];
+            WorkScheduler.ForEach((int)pairCount, k =>
+            {
+                (int i, int j) = FlatIndexToPair(k);
+                costs[k] = ComputePairCost(hulls[i], hulls[j], overallHullVolume);
+            }, maxDegreeOfParallelism, cancellationToken);
+
+            var heap = new BinaryHeap<HullPair>(HullPairComparer.Instance);
+            foreach (HullPair? cost in costs)
+            {
+                if (cost is HullPair pair)
                 {
-                    PushPairCost(heap, a, hulls[j], overallHullVolume);
+                    heap.Push(pair);
                 }
             }
 
-            return (hulls, heap, leaves.Count);
+            return (hulls, heap, n);
+        }
+
+        /// <summary>Inverts the enumeration "i = 1, 2, 3, ...; for each i, j = 0..i-1" that assigns flat index <paramref name="k"/> to pair (i, j) - i.e. the largest i with i*(i-1)/2 &lt;= k, and j = k - i*(i-1)/2.</summary>
+        private static (int I, int J) FlatIndexToPair(long k)
+        {
+            long i = (long)((1 + Math.Sqrt(1 + 8.0 * k)) / 2);
+            while (i * (i - 1) / 2 > k) i--;
+            while ((i + 1) * i / 2 <= k) i++;
+            long j = k - i * (i - 1) / 2;
+            return ((int)i, (int)j);
         }
 
         private static bool TryPopNextValidPair(
@@ -240,7 +273,8 @@ namespace HullForge.Vhacd
         }
 
         private static bool MergeInto(
-            SortedDictionary<int, Hull> hulls, BinaryHeap<HullPair> heap, ref int nextId, Hull a, Hull b, double overallHullVolume)
+            SortedDictionary<int, Hull> hulls, BinaryHeap<HullPair> heap, ref int nextId, Hull a, Hull b,
+            double overallHullVolume, int maxDegreeOfParallelism, CancellationToken cancellationToken)
         {
             if (!ConvexHullCore.TryCompute(Concat(a.Vertices, b.Vertices), int.MaxValue, out ConvexHullCore.Result combinedResult))
             {
@@ -253,16 +287,29 @@ namespace HullForge.Vhacd
             int id = nextId++;
             Hull combined = Hull.Create(id, combinedResult);
 
-            foreach (Hull existing in hulls.Values)
+            // SortedDictionary<TKey,>.Values enumerates in ascending key order - creation order - so
+            // `remaining[i]` names the same hull on every run regardless of thread count, which is all
+            // WorkScheduler's own pre-allocated-slot guarantee needs from its caller.
+            var remaining = new Hull[hulls.Count];
+            hulls.Values.CopyTo(remaining, 0);
+
+            var costs = new HullPair?[remaining.Length];
+            WorkScheduler.ForEach(remaining.Length, i => costs[i] = ComputePairCost(combined, remaining[i], overallHullVolume),
+                maxDegreeOfParallelism, cancellationToken);
+
+            foreach (HullPair? cost in costs)
             {
-                PushPairCost(heap, combined, existing, overallHullVolume);
+                if (cost is HullPair pair)
+                {
+                    heap.Push(pair);
+                }
             }
 
             hulls[id] = combined;
             return true;
         }
 
-        private static void PushPairCost(BinaryHeap<HullPair> heap, Hull a, Hull b, double overallHullVolume)
+        private static HullPair? ComputePairCost(Hull a, Hull b, double overallHullVolume)
         {
             if (!a.InflatedBounds.Intersects(b.InflatedBounds))
             {
@@ -270,18 +317,18 @@ namespace HullForge.Vhacd
                 // combined hull to judge how bad merging them would be: their union's own bounding box
                 // volume already stands in for it, without the cost of building one.
                 double combinedVolume = a.InflatedBounds.Union(b.InflatedBounds).Volume();
-                heap.Push(new HullPair(a.Id, b.Id, Concavity(a.Volume + b.Volume, combinedVolume, overallHullVolume)));
-                return;
+                return new HullPair(a.Id, b.Id, Concavity(a.Volume + b.Volume, combinedVolume, overallHullVolume));
             }
 
             if (ConvexHullCore.TryCompute(Concat(a.Vertices, b.Vertices), int.MaxValue, out ConvexHullCore.Result combined))
             {
-                heap.Push(new HullPair(a.Id, b.Id, Concavity(a.Volume + b.Volume, combined.Volume, overallHullVolume)));
+                return new HullPair(a.Id, b.Id, Concavity(a.Volume + b.Volume, combined.Volume, overallHullVolume));
             }
 
-            // Else: the combined point set is degenerate (unreachable for two genuine 3D hulls in
-            // practice); this pair is simply never queued, so these two hulls can never merge with
-            // each other, same effect as MergeInto's own fallback.
+            // The combined point set is degenerate (unreachable for two genuine 3D hulls in practice);
+            // returning null means this pair is simply never queued, so these two hulls can never merge
+            // with each other, same effect as MergeInto's own fallback.
+            return null;
         }
 
         private static Vec3d[] Concat(Vec3d[] a, Vec3d[] b)

@@ -9,13 +9,10 @@ namespace HullForge.Vhacd
 {
     // Ported from V-HACD 4.1 (https://github.com/kmammou/v-hacd), Copyright (c) 2011 Khaled Mamou,
     // BSD-3-Clause (see THIRD-PARTY-NOTICES.md). VHACDImpl::Compute/CopyInputMesh/PerformConvexDecomposition
-    // (lines 7112-7715), the single-threaded, no-merge path: center and scale the input to a unit
-    // cube, weld near-duplicate vertices, voxelize, recursively split the initial voxel hull
-    // (VoxelHull.cs) until every patch is done, then shrink-wrap and rescale each finished leaf back
-    // into the caller's own coordinates. DESIGN.md section 10's M5 entry scopes this out: no merge
-    // phase (HullTools/M6) and no thread pool (WorkScheduler/M7) - every leaf becomes an output hull
-    // regardless of DecompositionOptions.MaxHulls, and `m_asyncACD`'s thread-pool branch is never
-    // built, not merely disabled.
+    // (lines 7112-7715): center and scale the input to a unit cube, weld near-duplicate vertices,
+    // voxelize, recursively split the initial voxel hull (VoxelHull.cs) until every patch is done,
+    // merge down to DecompositionOptions.MaxHulls (Merge.cs, M6), then shrink-wrap and rescale each
+    // output hull back into the caller's own coordinates.
     //
     // Deviations from the upstream layout, none of which change which hulls a given input and options
     // produce:
@@ -28,6 +25,9 @@ namespace HullForge.Vhacd
     //    constructing its first `VoxelHull`).
     //  - `MaxConvexHullFragments` (upstream: 100,000, a safety valve against runaway recursion) is
     //    ported as a plain constant, not reachable through any public option.
+    //  - Parallelism (M7) runs through `WorkScheduler`, not upstream's own `m_threadPool`/`ThreadPool`
+    //    (a std::thread pool, replaced outright by .NET `Task` per DESIGN.md section 1.4) - see
+    //    `WorkScheduler.cs`'s own header for what that replacement actually guarantees.
     public sealed class VhacdDecomposer : IConvexDecomposer
     {
         private const int MaxConvexHullFragments = 100_000;
@@ -109,7 +109,8 @@ namespace HullForge.Vhacd
             if (leaves.Count > effectiveOptions.MaxHulls)
             {
                 progress?.Report(new DecompositionProgress(DecompositionStage.MergingHulls, 0, 60, "Computing hull merge cost matrix"));
-                mergedHulls = Merge.ReduceToMaxCount(leaves, effectiveOptions.MaxHulls, overallHullVolume, progress, cancellationToken);
+                mergedHulls = Merge.ReduceToMaxCount(
+                    leaves, effectiveOptions.MaxHulls, overallHullVolume, effectiveOptions.MaxDegreeOfParallelism, progress, cancellationToken);
             }
             else
             {
@@ -214,6 +215,11 @@ namespace HullForge.Vhacd
                 List<VoxelHull> current = pending;
                 pending = new List<VoxelHull>();
 
+                // Sequential: which hulls are already finished (and the safety valve that forces a
+                // hull finished early once too many have accumulated) must see `finished.Count` grow in
+                // the same order it always has, cap-hit or not, regardless of how many threads perform
+                // the actual splits below (DESIGN.md section 5 rule 2).
+                var active = new List<VoxelHull>(current.Count);
                 foreach (VoxelHull hull in current)
                 {
                     int count = current.Count + finished.Count;
@@ -223,12 +229,22 @@ namespace HullForge.Vhacd
                         {
                             finished.Add(hull);
                         }
-
-                        continue;
                     }
+                    else
+                    {
+                        active.Add(hull);
+                    }
+                }
 
-                    cancellationToken.ThrowIfCancellationRequested();
-                    hull.PerformPlaneSplit();
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Each hull's plane split reads and mutates only its own private state (and that of the
+                // two new children it builds); nothing here reads another hull's state, so every hull in
+                // `active` can split concurrently without changing which children it produces.
+                WorkScheduler.ForEach(active.Count, i => active[i].PerformPlaneSplit(), options.MaxDegreeOfParallelism, cancellationToken);
+
+                foreach (VoxelHull hull in active)
+                {
                     if (hull.ChildA is not null) pending.Add(hull.ChildA);
                     if (hull.ChildB is not null) pending.Add(hull.ChildB);
                 }

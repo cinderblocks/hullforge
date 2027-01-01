@@ -179,6 +179,84 @@ namespace HullForge.Tests.Vhacd
         }
 
         [Test]
+        public void Results_are_identical_across_every_degree_of_parallelism()
+        {
+            TriangleMesh mesh = MeshFixtures.HollowCylinder();
+            var decomposer = new VhacdDecomposer();
+
+            DecompositionResult baseline = decomposer.Decompose(mesh, new DecompositionOptions { MaxHulls = 8, MaxDegreeOfParallelism = 1 });
+
+            foreach (int degree in new[] { 2, 4, 0 }) // 0 = one worker per processor.
+            {
+                DecompositionResult result = decomposer.Decompose(mesh, new DecompositionOptions { MaxHulls = 8, MaxDegreeOfParallelism = degree });
+
+                Assert.That(result.Hulls.Count, Is.EqualTo(baseline.Hulls.Count), $"degree {degree}");
+                for (int i = 0; i < baseline.Hulls.Count; i++)
+                {
+                    Assert.That(result.Hulls[i].Vertices.ToArray(), Is.EqualTo(baseline.Hulls[i].Vertices.ToArray()), $"degree {degree}, hull {i}");
+                    Assert.That(result.Hulls[i].Volume, Is.EqualTo(baseline.Hulls[i].Volume), $"degree {degree}, hull {i}");
+                }
+            }
+        }
+
+        // DESIGN.md's M7 acceptance asks for at least a 2x speed-up on SphereHighRes (65k vertices)
+        // with 4 threads; measured locally during development at DecompositionOptions.Default, this
+        // port reaches ~2.0x (recorded in STATUS.md, with the per-stage breakdown). Not re-measured on
+        // SphereHighRes here, and not asserted as a strict speed-up at all: a shared CI runner may have
+        // as few as two cores, where forcing 4 worker tasks can legitimately be no faster (or slightly
+        // slower, from scheduling overhead) than 1 - M5's own cancellation test already hit exactly this
+        // kind of flake from assuming CI hardware mirrors a development machine, and M11 is explicitly
+        // where a real regression-gated benchmark belongs ("no regression gate yet - numbers only").
+        // This uses the cheap `Sphere` fixture and only fails on a result so far off that timing noise
+        // cannot explain it - a correctness smoke check on the parallel code path, not a performance gate.
+        [Test]
+        public void Parallel_decomposition_completes_and_is_not_drastically_slower_than_single_threaded()
+        {
+            TriangleMesh mesh = MeshFixtures.Sphere();
+            var decomposer = new VhacdDecomposer();
+            var options = DecompositionOptions.Default;
+
+            var singleThreaded = Stopwatch.StartNew();
+            decomposer.Decompose(mesh, options with { MaxDegreeOfParallelism = 1 });
+            singleThreaded.Stop();
+
+            var fourThreads = Stopwatch.StartNew();
+            decomposer.Decompose(mesh, options with { MaxDegreeOfParallelism = 4 });
+            fourThreads.Stop();
+
+            double speedup = singleThreaded.Elapsed.TotalMilliseconds / fourThreads.Elapsed.TotalMilliseconds;
+            TestContext.Out.WriteLine($"1 thread: {singleThreaded.ElapsedMilliseconds} ms, 4 threads: {fourThreads.ElapsedMilliseconds} ms, speedup: {speedup:F2}x");
+
+            Assert.That(fourThreads.Elapsed.TotalMilliseconds, Is.LessThan(singleThreaded.Elapsed.TotalMilliseconds * 1.5),
+                "4 threads should not be drastically slower than 1, even on an undersubscribed CI runner.");
+        }
+
+        [Test]
+        public void Repeated_parallel_decompositions_do_not_leak_threads()
+        {
+            TriangleMesh mesh = MeshFixtures.BoxWithHole();
+            var decomposer = new VhacdDecomposer();
+            var options = new DecompositionOptions { MaxHulls = 8, MaxDegreeOfParallelism = 4 };
+
+            // WorkScheduler only ever uses Task.Run against the shared thread pool - no dedicated
+            // Thread objects, no statics holding workers between calls - so the process's own thread
+            // count should plateau once the pool has warmed up, not keep climbing with repeated runs.
+            decomposer.Decompose(mesh, options);
+
+            int before = Process.GetCurrentProcess().Threads.Count;
+
+            for (int i = 0; i < 2; i++)
+            {
+                decomposer.Decompose(mesh, options);
+            }
+
+            int after = Process.GetCurrentProcess().Threads.Count;
+            TestContext.Out.WriteLine($"process thread count: before={before}, after={after}");
+
+            Assert.That(after, Is.LessThanOrEqualTo(before + 20));
+        }
+
+        [Test]
         public void Decompose_rejects_a_null_mesh()
         {
             Assert.Throws<ArgumentNullException>(() => new VhacdDecomposer().Decompose(null!));

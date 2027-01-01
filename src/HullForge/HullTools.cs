@@ -94,7 +94,10 @@ namespace HullForge
 
             List<ConvexHullCore.Result> leaves = ToCoreResults(hulls);
             double referenceVolume = CombinedVolume(leaves);
-            List<ConvexHullCore.Result> merged = Merge.ReduceToMaxCount(leaves, targetCount, referenceVolume, progress: null, cancellationToken);
+            // Sequential: M7's DESIGN.md entry scopes out new API, and HullTools has no
+            // MaxDegreeOfParallelism parameter to honor - this is a scope decision, not an oversight.
+            List<ConvexHullCore.Result> merged = Merge.ReduceToMaxCount(
+                leaves, targetCount, referenceVolume, maxDegreeOfParallelism: 1, progress: null, cancellationToken);
             return ToPublicList(merged);
         }
 
@@ -113,7 +116,9 @@ namespace HullForge
 
             List<ConvexHullCore.Result> leaves = ToCoreResults(hulls);
             double referenceVolume = CombinedVolume(leaves);
-            List<ConvexHullCore.Result> merged = Merge.ReduceByConcavity(leaves, maxConcavity, referenceVolume, cancellationToken);
+            // Sequential, same reasoning as MergeToCount above.
+            List<ConvexHullCore.Result> merged = Merge.ReduceByConcavity(
+                leaves, maxConcavity, referenceVolume, maxDegreeOfParallelism: 1, cancellationToken);
             return ToPublicList(merged);
         }
 
