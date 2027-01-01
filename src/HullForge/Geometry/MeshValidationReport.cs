@@ -17,6 +17,7 @@ namespace HullForge.Geometry
             IsClosed = isClosed;
         }
 
+        /// <summary>Every finding from this validation pass.</summary>
         public IReadOnlyList<MeshDiagnostic> Diagnostics { get; }
 
         /// <summary>Edges used by exactly one triangle.</summary>

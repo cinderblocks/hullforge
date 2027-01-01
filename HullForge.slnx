@@ -9,4 +9,7 @@
     <Project Path="tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj" />
     <Project Path="tests/HullForge.Reference/HullForge.Reference.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/HullForge.Samples/HullForge.Samples.csproj" />
+  </Folder>
 </Solution>

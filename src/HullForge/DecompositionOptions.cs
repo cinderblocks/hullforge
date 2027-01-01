@@ -6,8 +6,10 @@ namespace HullForge
     /// <summary>Tuning parameters for <see cref="IConvexDecomposer"/>. These are V-HACD's own parameters, not a Second Life UI's.</summary>
     public sealed record DecompositionOptions
     {
+        /// <summary>The decomposition's merge phase reduces toward this count; never fewer than 1.</summary>
         public int MaxHulls { get; init; } = 64;
 
+        /// <summary>Each output hull is capped to this many vertices.</summary>
         public int MaxVerticesPerHull { get; init; } = 64;
 
         /// <summary>The voxel budget. Higher resolves finer detail at a higher cost.</summary>
@@ -16,11 +18,13 @@ namespace HullForge
         /// <summary>A hull split stops once its volume is within this percentage of its voxels' volume.</summary>
         public double MinVolumeErrorPercent { get; init; } = 1.0;
 
+        /// <summary>The recursive voxel split never goes deeper than this.</summary>
         public int MaxRecursionDepth { get; init; } = 10;
 
         /// <summary>Project each final hull's vertices onto the nearest source-mesh point within one voxel.</summary>
         public bool ShrinkWrap { get; init; } = true;
 
+        /// <summary>How the voxelizer classifies the interior of the input mesh.</summary>
         public FillMode FillMode { get; init; } = FillMode.FloodFill;
 
         /// <summary>A voxel patch below this edge length on every axis is never split further.</summary>
@@ -32,8 +36,10 @@ namespace HullForge
         /// <summary>0 means one worker per processor; 1 forces single-threaded execution.</summary>
         public int MaxDegreeOfParallelism { get; init; }
 
+        /// <summary>How the input mesh is validated and repaired before decomposition.</summary>
         public MeshRepairOptions Repair { get; init; } = MeshRepairOptions.Default;
 
+        /// <summary>The options used when a caller passes none.</summary>
         public static DecompositionOptions Default { get; } = new();
 
         /// <summary>Throws <see cref="ArgumentOutOfRangeException"/> naming the first field out of range.</summary>

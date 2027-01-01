@@ -30,6 +30,7 @@ namespace HullForge.Geometry
         /// </summary>
         public bool ValidateIndices { get; init; } = true;
 
+        /// <summary>The options used when a caller passes none.</summary>
         public static MeshRepairOptions Default { get; } = new();
 
         /// <summary>Any problem throws; nothing is silently repaired.</summary>

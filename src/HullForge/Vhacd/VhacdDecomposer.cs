@@ -28,12 +28,15 @@ namespace HullForge.Vhacd
     //  - Parallelism (M7) runs through `WorkScheduler`, not upstream's own `m_threadPool`/`ThreadPool`
     //    (a std::thread pool, replaced outright by .NET `Task` per DESIGN.md section 1.4) - see
     //    `WorkScheduler.cs`'s own header for what that replacement actually guarantees.
+    /// <summary>A managed port of V-HACD 4.1. See <see cref="IConvexDecomposer"/> for the contract this implements.</summary>
     public sealed class VhacdDecomposer : IConvexDecomposer
     {
         private const int MaxConvexHullFragments = 100_000;
 
+        /// <inheritdoc/>
         public string Name => "V-HACD";
 
+        /// <inheritdoc/>
         public DecompositionResult Decompose(
             TriangleMesh mesh,
             DecompositionOptions? options = null,

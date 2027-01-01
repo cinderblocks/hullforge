@@ -12,6 +12,7 @@ namespace HullForge
         private readonly Vector3[] _positions;
         private readonly int[] _indices;
 
+        /// <summary>Copies <paramref name="positions"/> and <paramref name="triangleIndices"/> into a new mesh.</summary>
         public TriangleMesh(ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> triangleIndices)
         {
             if (triangleIndices.Length % 3 != 0)
@@ -24,6 +25,7 @@ namespace HullForge
             Bounds = BoundingBox.FromPoints(_positions);
         }
 
+        /// <summary>Builds a mesh from positions packed as x0,y0,z0,x1,y1,z1,....</summary>
         public static TriangleMesh FromInterleaved(ReadOnlySpan<float> xyz, ReadOnlySpan<int> indices)
         {
             if (xyz.Length % 3 != 0)
@@ -40,6 +42,7 @@ namespace HullForge
             return new TriangleMesh(positions, indices);
         }
 
+        /// <summary>Builds a mesh from double-precision positions packed as x0,y0,z0,x1,y1,z1,...; each is narrowed to <see cref="float"/>.</summary>
         public static TriangleMesh FromInterleaved(ReadOnlySpan<double> xyz, ReadOnlySpan<int> indices)
         {
             if (xyz.Length % 3 != 0)
@@ -56,12 +59,16 @@ namespace HullForge
             return new TriangleMesh(positions, indices);
         }
 
+        /// <summary>The mesh's vertex positions.</summary>
         public ReadOnlyMemory<Vector3> Positions => _positions;
 
+        /// <summary>Triangles into <see cref="Positions"/>, 3 per triangle, counter-clockwise as seen from outside.</summary>
         public ReadOnlyMemory<int> Indices => _indices;
 
+        /// <summary><see cref="Indices"/>' length divided by 3.</summary>
         public int TriangleCount => _indices.Length / 3;
 
+        /// <summary>The mesh's axis-aligned bounds.</summary>
         public BoundingBox Bounds { get; }
     }
 }

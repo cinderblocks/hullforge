@@ -21,14 +21,19 @@ namespace HullForge
             Bounds = BoundingBox.FromPoints(vertices);
         }
 
+        /// <summary>Every vertex of the hull; none are unused.</summary>
         public ReadOnlyMemory<Vector3> Vertices { get; }
 
+        /// <summary>Triangles into <see cref="Vertices"/>, 3 per triangle, counter-clockwise as seen from outside the hull.</summary>
         public ReadOnlyMemory<int> Indices { get; }
 
+        /// <summary>The hull's volume.</summary>
         public double Volume { get; }
 
+        /// <summary>The hull's volumetric centroid (not the average of its vertices).</summary>
         public Vector3 Centroid { get; }
 
+        /// <summary>The hull's own axis-aligned bounds.</summary>
         public BoundingBox Bounds { get; }
 
         /// <summary>

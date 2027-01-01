@@ -55,6 +55,14 @@ jobs:
         if: runner.os == 'Windows' && matrix.dotnet == '10.0.x'
         shell: bash
         run: dotnet test HullForge.slnx --configuration Release --no-build --framework net481 --logger "trx;LogFileName=TestResults-net481.trx" --verbosity normal
+      # Proves the README's own usage sample actually runs, not just compiles (which the build step
+      # above already checked on every job). One job is enough; this has no OS- or SDK-specific logic.
+      # Gated on the 8.0.x leg specifically, not 10.0.x: samples targets net8.0, and a 10.0.x-only leg
+      # never installs the net8.0 runtime `dotnet run --no-build` would need (setup-dotnet above only
+      # installs matrix.dotnet plus 10.0.x, not every TFM the solution happens to target).
+      - name: Run the samples project
+        if: matrix.os == 'ubuntu-latest' && matrix.dotnet == '8.0.x'
+        run: dotnet run --project samples/HullForge.Samples/HullForge.Samples.csproj --configuration Release --no-build
 
   pack:
     name: Pack

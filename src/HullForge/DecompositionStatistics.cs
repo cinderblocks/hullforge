@@ -6,6 +6,7 @@ namespace HullForge
     /// <summary>Measurements from one decomposition run.</summary>
     public sealed class DecompositionStatistics
     {
+        /// <summary>Constructs a statistics record directly from its fields.</summary>
         public DecompositionStatistics(
             int inputTriangleCount,
             int voxelGridDimensionX,
@@ -24,12 +25,16 @@ namespace HullForge
             ElapsedByStage = elapsedByStage;
         }
 
+        /// <summary>Triangle count of the (repaired) input mesh.</summary>
         public int InputTriangleCount { get; }
 
+        /// <summary>The voxel grid's size on the X axis.</summary>
         public int VoxelGridDimensionX { get; }
 
+        /// <summary>The voxel grid's size on the Y axis.</summary>
         public int VoxelGridDimensionY { get; }
 
+        /// <summary>The voxel grid's size on the Z axis.</summary>
         public int VoxelGridDimensionZ { get; }
 
         /// <summary>Hull count before the merge phase reduced it toward <see cref="DecompositionOptions.MaxHulls"/>.</summary>
@@ -38,6 +43,7 @@ namespace HullForge
         /// <summary>|hullVolume - meshVolume| / meshVolume * 100, for the final hull set.</summary>
         public double VolumeErrorPercent { get; }
 
+        /// <summary>Wall-clock time spent in each <see cref="DecompositionStage"/>.</summary>
         public IReadOnlyDictionary<DecompositionStage, TimeSpan> ElapsedByStage { get; }
     }
 }

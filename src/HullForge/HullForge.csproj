@@ -8,7 +8,13 @@
     <TargetFrameworks>netstandard2.0;netstandard2.1;net481;net8.0;net9.0;net10.0</TargetFrameworks>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <NoWarn>$(NoWarn);CS1591;CS1574</NoWarn>
+    <!-- Directory.Build.props suppresses CS1591 (missing XML doc comment) for every project in
+         Release, where GenerateDocumentationFile turns the check on; M8's "docs build with zero
+         CS1591" acceptance only means something if this project un-suppresses it specifically,
+         while every other still-stub project (HullForge.LibreMetaverse, HullForge.Cli - their own
+         milestones) keeps the inherited suppression. CS1574 (an unresolved <see cref=".../> target)
+         is un-suppressed alongside it: better to fix a bad cref than hide it. -->
+    <NoWarn>$(NoWarn.Replace('CS1591', '').Replace('CS1574', ''))</NoWarn>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <OutputPath>..\..\bin\</OutputPath>
   </PropertyGroup>
@@ -17,6 +23,18 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DefineConstants>TRACE</DefineConstants>
+    <!-- Scoped to this project only, and to Release only (where doc generation and CS1591 are also
+         on): the test projects reference NUnit.Analyzers, whose own warnings this is not meant to
+         gate, and Debug is the everyday dev loop, not the release-quality bar M8 is checking.
+         EnableNETAnalyzers/AnalysisLevel make the SDK's own built-in analyzers (CAxxxx) run on every
+         TFM's build regardless of a given SDK's own default. AnalysisLevel is pinned to 8.0 - the
+         oldest SDK in the CI matrix - rather than "latest": "latest" tracks whatever ruleset the SDK
+         that happens to build it ships, so a future SDK bump could add new CA rules that become build
+         errors under TreatWarningsAsErrors with no code change. A pinned level stays the same ruleset
+         on every SDK and does not move out from under CI; as of M8 this adds zero findings. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>8.0</AnalysisLevel>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HullForge.Tests" />

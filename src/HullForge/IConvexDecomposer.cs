@@ -6,6 +6,7 @@ namespace HullForge
     /// <summary>A convex decomposition algorithm. Implementations are immutable and safe to call from any number of threads at once.</summary>
     public interface IConvexDecomposer
     {
+        /// <summary>A short, human-readable name for this algorithm, e.g. "V-HACD".</summary>
         string Name { get; }
 
         /// <summary>

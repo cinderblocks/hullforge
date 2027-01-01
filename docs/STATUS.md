@@ -1,6 +1,6 @@
 # HullForge status
 
-Last updated: 2027-01-01 (M7 complete).
+Last updated: 2027-01-01 (M8 complete).
 
 A new session should read `docs/DESIGN.md` first, then this file, and work
 on exactly one milestone from DESIGN.md section 10.
@@ -205,6 +205,48 @@ on exactly one milestone from DESIGN.md section 10.
   real, separate infrastructure this session did not build, left for a
   later milestone (M11's benchmarking work is the natural home).
 
+- M8 (public API polish and samples): XML doc comments on every public member
+  across the core `HullForge` package (`BoundingBox`, `ConvexDecomposition`,
+  `ConvexHull`, `DecompositionOptions`, `DecompositionProgress`,
+  `DecompositionResult`, `DecompositionStage`, `DecompositionStatistics`,
+  `Geometry/MeshRepairOptions`, `Geometry/MeshValidationException`,
+  `Geometry/MeshValidationReport`, `HullValidationError`,
+  `IConvexDecomposer`, `MeshDiagnostic`, `TriangleMesh`, `Vhacd/VhacdDecomposer`
+  - the last two via `<inheritdoc/>` against `IConvexDecomposer`, not
+  duplicated prose). `HullForge.csproj`'s `NoWarn` un-suppresses CS1591
+  (missing doc comment) and CS1574 (unresolved `<see cref>`) for this
+  project only; `HullForge.LibreMetaverse` and `HullForge.Cli` keep the
+  inherited suppression from `Directory.Build.props`, since they are still
+  stubs (M9/M10). `TreatWarningsAsErrors`, `EnableNETAnalyzers`, and
+  `AnalysisLevel=8.0` (pinned to the CI matrix's oldest SDK, not `latest` -
+  see Verified below) are likewise scoped to `HullForge.csproj`'s Release
+  configuration only, so test-project analyzer warnings and the Debug dev
+  loop are unaffected; as of M8 this adds zero findings on top of the doc
+  comments. Added `ConvexDecompositionTests.cs` (3 new tests): `Decompose`
+  returns hulls synchronously; `DecomposeAsync` returns a task that is
+  still running 50ms after the call (proving it does not block the calling
+  thread, per DESIGN.md section 10's acceptance); `DecomposeAsync` does not
+  deadlock under a hand-rolled single-threaded `SynchronizationContext`
+  (a distinct claim from the first - not blocking the caller doesn't by
+  itself prove a `Task.Run` wrapper can't deadlock resuming on a captured
+  context). New `samples/HullForge.Samples` console project (net8.0, not
+  packable) runs the exact call sequence README.md's own Usage section
+  shows, against concrete box mesh data instead of the README's
+  illustrative undefined `positions`/`indices`; wired into `HullForge.slnx`
+  and into CI as a new step that actually runs it (`dotnet run --no-build`),
+  gated to the `ubuntu-latest`/`8.0.x` matrix leg specifically, since the
+  sample targets net8.0 and only that leg's SDK install guarantees a net8.0
+  runtime is present. `DecompositionStatistics`'s existing fields (input
+  triangle count, voxel grid dimensions, per-stage elapsed time, volume
+  error percent) were reviewed against what M5-M7 already populate and
+  what a real caller would want; no new fields were added; the review's
+  conclusion is itself recorded here since "adequate, no change" and
+  "not reviewed" would otherwise look identical to the next session.
+  README's Status section updated (it previously said "not yet functional",
+  stale since M5) and a pointer to the new samples project added after the
+  Usage block. 3 new tests bring the suite to 212 on net8/9/10, 208 on
+  net481.
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -232,6 +274,29 @@ on exactly one milestone from DESIGN.md section 10.
 - **M7 hits DESIGN.md's 2x speed-up target on `SphereHighRes` at default options, measured locally (not by the committed test, which uses a cheaper fixture and a loose bound to stay CI-safe - see that test's own comment for why).** Per-stage breakdown at 1 vs. 4 threads: `Voxelizing` ~3.5s both (sequential, not one of the three parallel sites - this alone puts a floor under the overall ratio no matter how well the parallel stages scale), `SplittingHulls` 6.9s -> 2.5s (~2.8x), `MergingHulls` 7.7s -> 2.7s (~2.8x), `FinalizingResults` negligible both. Overall: ~18.7s -> ~9.1s, ~2.06x. Settled by direct measurement during development, not assumed from the per-stage numbers alone; also confirms the two genuinely parallel stages are doing the real work and voxelization is the next thing to look at if a future milestone wants more (M7's own files list does not touch it - DESIGN.md names only the plane-split batch and the two merge-phase loops as parallel sites).
 - **`WorkScheduler`'s inline-vs-parallel threshold matters far more than its exact value suggests, because of how `VhacdDecomposer`'s recursive split shapes its own batches.** At the inherited default of 256 (chosen without measurement, by analogy to other magic numbers in the codebase), the overall speed-up above was only ~1.3x: each level of the recursive split has few, large, expensive voxel patches early on and many small, cheap ones later, so a single high threshold inlines exactly the early levels where per-item cost is highest and only parallelizes the late levels where it no longer matters much. Lowering the threshold to 2 (batches of size 1 have nothing to split across workers in any case) took the same fixture from ~1.3x to ~2.06x with no change to correctness (the merged-golden volume deltas are bit-for-bit identical to the pre-threshold-change numbers, confirming the threshold only affects wall time). **Lesson for later milestones:** a "below N items, don't bother parallelizing" threshold is not free to pick by feel when the caller's own batch sizes are correlated with per-item cost, as they are here (and plausibly are for any divide-and-conquer workload); measure against the design's own named benchmark fixture before trusting an assumed constant.
 
+- **`Directory.Build.props`'s global, Release-only `NoWarn` already contains
+  CS1591, so a per-project `NoWarn` that *appends* `;CS1591` to remove the
+  suppression is a silent no-op** - the project-level value still contains
+  CS1591 either way, just via a different route, and a doc build would
+  report zero warnings while 65 public members stayed undocumented. Caught
+  before writing any doc comments (measured first: `dotnet build -c
+  Release` showed 0 warnings with the append form, which should have been
+  impossible given how many undocumented members existed). Fixed with
+  `$(NoWarn.Replace('CS1591', ''))`, which actually strips the inherited
+  token instead of appending a duplicate; the corrected build then showed
+  the expected 65 distinct CS1591 warnings (130 lines, once per TFM build
+  pass), confirming the gate was real before any doc comments were written
+  against it. Anywhere this repo's convention is "parent suppresses,
+  child re-enables," `Replace` is required - `NoWarn>$(NoWarn);CODE<` only
+  works to *add* a suppression, never to remove one already inherited.
+- `AnalysisLevel=latest` resolves per-SDK, not to a fixed ruleset: the CI
+  matrix builds Release with SDK 8.0.x, 9.0.x, and 10.0.x, so `latest`
+  would mean three different (and, after any future SDK bump, silently
+  shifting) sets of default-enabled CA rules under the same
+  `TreatWarningsAsErrors=true` - a rule newly defaulted-on in a later SDK
+  could turn a clean build red with no code change. Pinned to `8.0` (the
+  matrix's oldest SDK) instead, confirmed still zero findings.
+
 ## Assumed (not yet verified)
 
 - The simulator rejects or truncates more than 256 hulls (wiki statement only).
@@ -257,24 +322,18 @@ on exactly one milestone from DESIGN.md section 10.
 
 ## Exact next step
 
-Start M8 (public API polish and samples) in a fresh session: one-call and
-async paths (`ConvexDecomposition.Decompose`/`DecomposeAsync` already exist
-and look correct - `DecomposeAsync` is a plain `Task.Run` - but M8's own
-acceptance wants this verified by a test that actually runs it under a
-single-threaded `SynchronizationContext`, which nothing does yet), XML
-docs on every public
-member (the core library currently suppresses CS1591/CS1574 via `NoWarn` in
-`HullForge.csproj` - M8's acceptance wants docs that build with *zero*
-CS1591, which means writing the docs first and only then removing that
-suppression), README samples that actually compile (a new `samples/`
-console project), `DecompositionStatistics` fields double-checked against
-what a real caller would want (M5/M6/M7 only filled in what their own tests
-needed), and an analyzer pass with `TreatWarningsAsErrors` turned on to see
-what surfaces. Out of scope per DESIGN.md: Radegast, LibreMetaverse,
-uploading - those start at M9.
+Start M9 (LibreMetaverse adapter) in a fresh session: `src/HullForge.LibreMetaverse/*`
+and `tests/HullForge.LibreMetaverse.Tests/*` (both currently empty stubs),
+covering DESIGN.md sections 3.3 and 4 - `PrimMesher` prims decompose within
+limits, encoding a 256-vertex hull writes `HullList` byte 0, a flat hull
+expands its domain and round-trips, the Havok-style mapping table (4.2/4.3)
+reproduced in XML docs, and section 7.5's test list. Also open per
+DESIGN.md section 12: whether to route this as a LibreMetaverse pull
+request (not yet attempted - "owner accepts a PR" is still listed as
+Assumed, not Verified, above).
 
-Two gaps M7 left open, worth a look if this session has spare time but not
-blocking M8's own work: DESIGN.md section 10's M7 acceptance asks for
+Two gaps M7 left open, worth a look if a future session has spare time but
+not blocking M9's own work: DESIGN.md section 10's M7 acceptance asks for
 "cross-OS hashes committed and checked in CI" (not built - see the M7
 Done entry above for what exists instead) and for byte-identical results
 "for every fixture and option set" under parallelism (only checked for one

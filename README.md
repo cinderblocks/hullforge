@@ -31,9 +31,11 @@ triangle mesh and returns generic convex hulls.
 
 ## Status
 
-HullForge is under active development and not yet functional; see
-[`docs/DESIGN.md`](docs/DESIGN.md) for the design and milestone plan and
-[`docs/STATUS.md`](docs/STATUS.md) for current progress.
+HullForge is under active development. The core `HullForge` package's
+decomposer works end to end, including hull merging and parallelism; the
+`HullForge.LibreMetaverse` adapter and `HullForge.Cli` tool are not yet
+implemented. See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and
+milestone plan and [`docs/STATUS.md`](docs/STATUS.md) for current progress.
 
 ## Install
 
@@ -54,6 +56,10 @@ foreach (var hull in result.Hulls)
     // hull.Vertices, hull.Indices, hull.Volume
 }
 ```
+
+A complete, runnable version of this (against a literal mesh instead of the
+`positions`/`indices` above) is in
+[`samples/HullForge.Samples`](samples/HullForge.Samples).
 
 ## License
 
