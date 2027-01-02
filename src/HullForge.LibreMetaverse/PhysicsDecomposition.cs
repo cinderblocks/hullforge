@@ -7,6 +7,7 @@ namespace HullForge.LibreMetaverse
     /// <summary>What goes into one mesh asset's physics_convex block: a base hull and, optionally, a decomposition.</summary>
     public sealed class PhysicsDecomposition
     {
+        /// <summary>Wraps an already-built base hull and decomposition; neither is validated until <see cref="Validate"/> is called.</summary>
         public PhysicsDecomposition(IReadOnlyList<Vector3> baseHull, IReadOnlyList<IReadOnlyList<Vector3>> hulls)
         {
             BaseHull = baseHull;

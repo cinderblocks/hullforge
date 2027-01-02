@@ -33,4 +33,11 @@
     <ProjectReference Include="..\..\src\HullForge\HullForge.csproj" />
     <ProjectReference Include="..\..\src\HullForge.LibreMetaverse\HullForge.LibreMetaverse.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Test-only: PrimMesher builds SL-prim-shaped fixtures (DESIGN.md section 7.2); MeshFoundry's own
+         MeshSubMeshAsConvexHulls is the independent decoder round-trip tests check PhysicsConvexCodec
+         against. Neither is a runtime dependency of the adapter itself. -->
+    <PackageReference Include="LibreMetaverse.PrimMesher" />
+    <PackageReference Include="LibreMetaverse.Rendering.MeshFoundry" />
+  </ItemGroup>
 </Project>

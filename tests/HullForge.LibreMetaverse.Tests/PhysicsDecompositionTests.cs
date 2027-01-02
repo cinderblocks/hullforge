@@ -56,5 +56,20 @@ namespace HullForge.LibreMetaverse.Tests
 
             Assert.Throws<InvalidOperationException>(decomposition.Validate);
         }
+
+        [Test]
+        public void Hull_with_257_points_throws()
+        {
+            var points = new List<Vector3>();
+            for (int i = 0; i < MeshPhysicsLimits.MaxVerticesPerHull + 1; i++)
+            {
+                points.Add(new Vector3(i, 0, 0));
+            }
+
+            var hulls = new List<IReadOnlyList<Vector3>> { points };
+            var decomposition = new PhysicsDecomposition(FourPoints(), hulls);
+
+            Assert.Throws<InvalidOperationException>(decomposition.Validate);
+        }
     }
 }

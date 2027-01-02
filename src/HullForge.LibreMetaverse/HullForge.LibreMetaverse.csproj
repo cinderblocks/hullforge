@@ -7,7 +7,10 @@
     <OutputType>Library</OutputType>
     <TargetFrameworks>netstandard2.1;net481;net8.0;net9.0;net10.0</TargetFrameworks>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <NoWarn>$(NoWarn);CS1591;CS1574</NoWarn>
+    <!-- See HullForge.csproj for why this has to be Replace, not append: Directory.Build.props already
+         suppresses CS1591/CS1574 for every project in Release, so appending the same codes again is a
+         no-op and would leave the check silently disabled. -->
+    <NoWarn>$(NoWarn.Replace('CS1591', '').Replace('CS1574', ''))</NoWarn>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <OutputPath>..\..\bin\</OutputPath>
   </PropertyGroup>
@@ -16,6 +19,11 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <DefineConstants>TRACE</DefineConstants>
+    <!-- Same scoping rationale as HullForge.csproj (M8): this project's own Release build only, analyzer
+         level pinned to the CI matrix's oldest SDK rather than "latest" so it cannot drift as SDKs update. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>8.0</AnalysisLevel>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HullForge.LibreMetaverse.Tests" />
@@ -25,6 +33,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="LibreMetaverse.Assets" />
+    <PackageReference Include="LibreMetaverse.Types" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
     <PackageReference Include="Microsoft.Bcl.HashCode" />

@@ -1,6 +1,6 @@
 # HullForge status
 
-Last updated: 2027-01-01 (M8 complete).
+Last updated: 2027-01-01 (M9 complete).
 
 A new session should read `docs/DESIGN.md` first, then this file, and work
 on exactly one milestone from DESIGN.md section 10.
@@ -247,6 +247,63 @@ on exactly one milestone from DESIGN.md section 10.
   Usage block. 3 new tests bring the suite to 212 on net8/9/10, 208 on
   net481.
 
+- M9 (LibreMetaverse adapter): `PhysicsConvexCodec.Encode`/`Decode`/`ReplaceInAsset` and
+  `PhysicsShapes.ToTriangleMesh`/`BuildBaseHull`/`Analyze`/`Simplify` implemented for real
+  (the other M1-era types in this package - `PhysicsDecomposition`, `AnalyzeOptions`,
+  `SimplifyOptions`, `VoxelResolution`, `HavokStyle` - were already fully implemented, not
+  stubs, so this milestone's new code is exactly those two classes). Implemented against
+  the real LibreMetaverse 3.5.2 source (cloned and read directly, not assumed from
+  DESIGN.md's research alone - see Verified below for what that reading settled).
+  `ToTriangleMesh` assembles one mesh from every `ModelFace`'s face-local, unrotated,
+  untranslated vertices, scaled component-wise by `ModelPrim.Scale` (non-positive clamped
+  to 1) - the same rule LibreMetaverse's own internal `ModelPhysics.BaseHull` uses, so the
+  two agree on what "the mesh" means. `BuildBaseHull` is `ConvexHull.Compute` capped at
+  256 vertices, falling back to the mesh's 8 bounding-box corners on the `ArgumentException`
+  a coincident/collinear/coplanar point set throws. `Analyze` maps `AnalyzeOptions` onto
+  `DecompositionOptions` (the `VoxelResolution` enum to its literal voxel count - 200k/
+  400k/800k/1.2M/1.6M/2M - is the only field that needs a lookup; everything else is a
+  direct rename) and calls `ConvexDecomposition.Default.Decompose` plus `BuildBaseHull`.
+  `Simplify` recomputes a real `ConvexHull` for each input point list (needed for its
+  volume, which `HullTools.MergeToCount`/`MergeByConcavity` require), merges per
+  `SimplifyOptions.Method`, then re-caps every surviving hull to
+  `MeshPhysicsLimits.MaxVerticesPerHull` with `HullTools.Reduce` (merging can grow a hull
+  past whatever cap produced its inputs) before re-validating. One deliberate deviation
+  from DESIGN.md section 4.3's literal pseudocode, not a reading of it: `DetailScale` is
+  passed straight through as `HullTools.MergeByConcavity`'s `maxConcavity`, not multiplied
+  by a reference volume first - `HullTools.Concavity` (M6) already normalizes by reference
+  volume internally, and `SimplifyOptions.DetailScale`'s own doc comment (M1: "stays at or
+  below this fraction of the mesh's volume") already describes that normalized quantity, so
+  multiplying by it again would double-apply the normalization and pass a threshold in the
+  wrong units. `docs/LMV-PR.md` drafts DESIGN.md section 2.4's route 1 (a `PhysicsShape`
+  hook on `ModelAssetOptions`), written against the real `ModelPrim.CreateAsset`/`BuildAsset`/
+  `ModelPhysics.Encode` source rather than guessed, and says plainly where it could not
+  verify a detail (`UploadModelAsync`'s `physics_shape_type` line was not read). New
+  PackageReferences: `LibreMetaverse.Types` on the adapter itself (needed directly for
+  `LibreMetaverse.Vector3`/`Helpers`, not just transitively); `LibreMetaverse.PrimMesher` and
+  `LibreMetaverse.Rendering.MeshFoundry` on the test project only (DESIGN.md section 7.2's
+  prim fixtures and the section 7.5 decode cross-check, neither a runtime dependency of the
+  adapter). Per this session's own decision (asked and answered, since DESIGN.md's M8 entry
+  had deferred this "while still stubs"): `HullForge.LibreMetaverse.csproj` now gets the same
+  treatment `HullForge.csproj` got in M8 - `NoWarn` un-suppresses CS1591/CS1574 for this
+  project specifically (via `Replace`, not append, same reason as M8), and Release gets
+  `TreatWarningsAsErrors`/`EnableNETAnalyzers`/`AnalysisLevel=8.0`; zero findings beyond the
+  23 distinct members this milestone had to add doc comments to once the gate was armed -
+  most on the M1-era types (`AnalyzeOptions`, `HavokStyle`, `SimplifyOptions`,
+  `VoxelResolution`), but also `PhysicsConvexCodec.Encode`/`.Decode` and
+  `PhysicsShapes.AnalyzeAsync`, written before the gate went on and caught the same way M8's
+  own CS1591 count was: by building Release and reading the list, not by assuming new code
+  is automatically documented. 16 new tests (`PhysicsShapesTests`, `PhysicsConvexCodecTests`,
+  plus one added to the existing `PhysicsDecompositionTests` for the 257-vertex limit
+  DESIGN.md section 7.5 names but M1's tests didn't cover) bring the suite to 26 on
+  `HullForge.LibreMetaverse.Tests` across net481/net8/9/10 (was 10); `HullForge.Tests` is
+  unchanged at 212/208. Two gaps an advisor review caught before commit, both fixed rather
+  than left as known gaps: the 256-point hull path (`HullList` byte 0, the encoding's one
+  edge case) had no test exercising it, and `SimplifyMethod.DetailScale` - the one branch
+  where this milestone deliberately diverges from DESIGN.md's literal pseudocode - had no
+  test pinning the chosen behavior at all. Both now do, the latter with concrete
+  empirically-measured threshold values on the Torus fixture (0.01 merges nothing, 0.05
+  merges to one hull), not asserted from a formula.
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -296,6 +353,33 @@ on exactly one milestone from DESIGN.md section 10.
   `TreatWarningsAsErrors=true` - a rule newly defaulted-on in a later SDK
   could turn a clean build red with no code change. Pinned to `8.0` (the
   matrix's oldest SDK) instead, confirmed still zero findings.
+- **The LibreMetaverse gap DESIGN.md's Phase 0 research reported (no `HullList`/`Positions`
+  writer, no public decomposition hook, `BuildAsset` private) is confirmed against the real
+  3.5.2 source, not just the original research pass** - `cinderblocks/libremetaverse` was
+  cloned and `Model.cs`/`ModelPhysics.cs`/`MeshFoundry.cs`/`StructuredData.cs`/
+  `UtilsConversions.cs` read directly before writing `PhysicsConvexCodec`. Settled the
+  implementation-level facts DESIGN.md's table didn't need to state: binary LLSD is
+  self-terminating, so `ReplaceInAsset` finds the parts region's start by deserializing the
+  header from a `MemoryStream` and reading `stream.Position` afterward (mirrors
+  `AssetMesh.Decode`'s own `long start = data.Position;`), rather than needing a separate
+  length field; `OSDMap` has plain `IDictionary<string, OSD>` semantics (`ContainsKey`,
+  `Keys`, `TryGetValue`, an indexer) plus implicit conversions both ways for `byte[]` and
+  `LibreMetaverse.Vector3`, so `PhysicsConvexCodec` never calls `OSD.From*`/`.As*` except
+  where a local wants the converted value typed explicitly; `Helpers.ZCompressOSD`/
+  `DecompressOSD` and `OSDParser.Serialize/DeserializeLLSDBinary` (all in `LibreMetaverse.Assets`,
+  already a dependency) are reused directly - `PhysicsConvexCodec` has no zlib or binary-LLSD
+  framing code of its own. `LibreMetaverse.Vector3`/`Utils`/`Helpers` all live in the
+  namespace `LibreMetaverse` (not `.Types`, despite `Vector3`/`Utils` shipping in the
+  `LibreMetaverse.Types` package) - colliding with `System.Numerics.Vector3`, worked around
+  with file-scoped `using LmvVector3 = LibreMetaverse.Vector3;` aliases rather than a plain
+  `using LibreMetaverse;`, which would make every bare `Vector3` in the file ambiguous.
+  `LibreMetaverse.Rendering.MeshFoundry.MeshSubMeshAsConvexHulls`'s `Primitive` parameter is
+  confirmed dead code for this purpose (unused inside the method), so the cross-check test
+  passes a bare `new Primitive()` with no effect on the result. The quantization formula
+  (`Utils.FloatToUInt16`/`UInt16ToFloat`) and the asymmetric zero-snap on decode only (DESIGN.md
+  section 1.1) are both confirmed byte-for-byte from source, and `PhysicsConvexCodecTests`'s
+  own cross-check against a live `MeshFoundry` instance (not just against hand-derived
+  expected bytes) passes with a two-quantum tolerance that absorbs exactly that asymmetry.
 
 ## Assumed (not yet verified)
 
@@ -317,23 +401,29 @@ on exactly one milestone from DESIGN.md section 10.
   `VHACD.h`, goldens committed as JSON under `tests/HullForge.Reference`)
   over a CI-built-on-demand job. Test models (question 6) are settled as
   implemented: generated fixtures only, per DESIGN's own recommendation -
-  no CC0 model files were added. Package names (1) and the LibreMetaverse
-  PR route (2) remain open but are not needed before M9.
+  no CC0 model files were added. Package names (1) remains open but is not
+  needed before release (M12). The LibreMetaverse PR route (2) is drafted
+  as of M9 (`docs/LMV-PR.md`) but not submitted or approved by the owner;
+  route 2 of 2.4 (`PhysicsConvexCodec.ReplaceInAsset`) ships regardless and
+  does not depend on the answer.
 
 ## Exact next step
 
-Start M9 (LibreMetaverse adapter) in a fresh session: `src/HullForge.LibreMetaverse/*`
-and `tests/HullForge.LibreMetaverse.Tests/*` (both currently empty stubs),
-covering DESIGN.md sections 3.3 and 4 - `PrimMesher` prims decompose within
-limits, encoding a 256-vertex hull writes `HullList` byte 0, a flat hull
-expands its domain and round-trips, the Havok-style mapping table (4.2/4.3)
-reproduced in XML docs, and section 7.5's test list. Also open per
-DESIGN.md section 12: whether to route this as a LibreMetaverse pull
-request (not yet attempted - "owner accepts a PR" is still listed as
-Assumed, not Verified, above).
+Start M10 (CLI) in a fresh session: `hullforge decompose in.obj|in.gltf|in.glb
+--out hulls.obj|hulls.json --report` with the core options as flags, `--sl`
+to apply the Second Life limits and emit the `physics_convex` block as a
+file (this is where `HullForge.LibreMetaverse.PhysicsConvexCodec.Encode`
+and `MeshPhysicsLimits` get their first caller outside tests), exit codes,
+progress on stderr. `src/HullForge.Cli` is currently an empty stub;
+`LibreMetaverse.ModelFormats`'s `IModelLoader` (Collada/glTF/OBJ) is the
+natural way in for `--sl`'s `ModelPrim`, matching `PhysicsShapes.ToTriangleMesh`'s
+existing contract. Acceptance per DESIGN.md: CI smoke test; `--help` lists
+every option with its default; deterministic output file bytes across two
+runs. Out of scope per DESIGN.md: benchmarks (M11), release (M12), Radegast
+(M13).
 
 Two gaps M7 left open, worth a look if a future session has spare time but
-not blocking M9's own work: DESIGN.md section 10's M7 acceptance asks for
+not blocking M10's own work: DESIGN.md section 10's M7 acceptance asks for
 "cross-OS hashes committed and checked in CI" (not built - see the M7
 Done entry above for what exists instead) and for byte-identical results
 "for every fixture and option set" under parallelism (only checked for one

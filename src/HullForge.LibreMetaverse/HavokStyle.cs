@@ -16,7 +16,10 @@ namespace HullForge.LibreMetaverse
     /// <summary>The Analyze "Quality" choice from the official (Havok) viewer's Physics tab.</summary>
     public enum HavokQuality
     {
+        /// <summary>Lower resolution; trades accuracy for speed.</summary>
         Preview,
+
+        /// <summary>Higher resolution; trades speed for accuracy.</summary>
         High,
     }
 }
