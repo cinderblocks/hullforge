@@ -32,10 +32,10 @@ triangle mesh and returns generic convex hulls.
 ## Status
 
 HullForge is under active development. The core `HullForge` package's
-decomposer works end to end, including hull merging and parallelism; the
-`HullForge.LibreMetaverse` adapter and `HullForge.Cli` tool are not yet
-implemented. See [`docs/DESIGN.md`](docs/DESIGN.md) for the design and
-milestone plan and [`docs/STATUS.md`](docs/STATUS.md) for current progress.
+decomposer, the `HullForge.LibreMetaverse` Second Life/OpenSimulator
+adapter, and the `hullforge` CLI all work end to end. See
+[`docs/DESIGN.md`](docs/DESIGN.md) for the design and milestone plan and
+[`docs/STATUS.md`](docs/STATUS.md) for current progress.
 
 ## Install
 

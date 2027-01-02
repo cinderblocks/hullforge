@@ -152,7 +152,19 @@ namespace HullForge.Vhacd
                 hullVolumeTotal += hull.Volume;
             }
 
-            double volumeErrorPercent = meshVolume != 0 ? Math.Abs(hullVolumeTotal - meshVolume) / meshVolume * 100.0 : 0.0;
+            // meshVolume is signed (negative for an input mesh with inconsistent or globally inverted
+            // winding); hullVolumeTotal is always positive (hull.Volume is an unsigned magnitude). Taking
+            // the mesh volume's magnitude before comparing - not just abs'ing the difference - is what
+            // makes winding not affect the result: abs'ing only the final subtraction (as an earlier
+            // version of this line did) compares a positive hull volume against a negative mesh volume
+            // and still reports a large spurious error. MeshValidator does not check or repair winding
+            // consistency (DESIGN.md section 6's table has no such row), so this is reachable from real
+            // input, not just a theoretical case - caught testing the CLI (M10) against a hand-built OBJ
+            // fixture with inverted winding.
+            double meshVolumeMagnitude = Math.Abs(meshVolume);
+            double volumeErrorPercent = meshVolumeMagnitude != 0
+                ? Math.Abs(hullVolumeTotal - meshVolumeMagnitude) / meshVolumeMagnitude * 100.0
+                : 0.0;
 
             var statistics = new DecompositionStatistics(
                 repaired.TriangleCount,

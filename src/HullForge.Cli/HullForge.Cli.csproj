@@ -24,5 +24,12 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="LibreMetaverse.ModelFormats" />
+    <!-- Not HullForge.LibreMetaverse (the adapter, deliberately out of this project's dependency list
+         per DESIGN.md section 2.1): the Second Life flag builds its own minimal physics_convex block
+         directly on top of LibreMetaverse.Assets' Helpers.ZCompressOSD/OSDParser and
+         LibreMetaverse.StructuredData's OSDMap, both already transitive through LibreMetaverse.ModelFormats -
+         explicit here because they are used directly, not just incidentally pulled in. -->
+    <PackageReference Include="LibreMetaverse.Assets" />
+    <PackageReference Include="LibreMetaverse.StructuredData" />
   </ItemGroup>
 </Project>

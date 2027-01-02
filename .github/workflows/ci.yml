@@ -63,6 +63,65 @@ jobs:
       - name: Run the samples project
         if: matrix.os == 'ubuntu-latest' && matrix.dotnet == '8.0.x'
         run: dotnet run --project samples/HullForge.Samples/HullForge.Samples.csproj --configuration Release --no-build
+      # DESIGN.md section 7.2's CLI smoke test: decompose a generated OBJ (two disjoint boxes, written
+      # here, not committed - no CC0/test model files are kept in the repo, per the same section) and
+      # check the report. Two disjoint pieces force >=2 hulls, which is what exercises the acceptance
+      # criterion's "deterministic output file bytes across two runs" claim - a single convex input
+      # produces exactly one hull regardless of ordering, so it cannot tell a genuinely deterministic
+      # hull order from a lucky one. Same single-leg gating as the samples step above and for the same
+      # reason: HullForge.Cli targets net8.0 only.
+      - name: Run the CLI smoke test
+        if: matrix.os == 'ubuntu-latest' && matrix.dotnet == '8.0.x'
+        shell: bash
+        run: |
+          cat > /tmp/smoke.obj <<'EOF'
+          v -1 -1 -1
+          v 1 -1 -1
+          v 1 1 -1
+          v -1 1 -1
+          v -1 -1 1
+          v 1 -1 1
+          v 1 1 1
+          v -1 1 1
+          v 9 -1 -1
+          v 11 -1 -1
+          v 11 1 -1
+          v 9 1 -1
+          v 9 -1 1
+          v 11 -1 1
+          v 11 1 1
+          v 9 1 1
+          f 3 2 1
+          f 4 3 1
+          f 8 3 4
+          f 8 7 3
+          f 6 2 3
+          f 6 3 7
+          f 6 5 2
+          f 5 1 2
+          f 5 7 8
+          f 5 6 7
+          f 5 8 1
+          f 8 4 1
+          f 11 10 9
+          f 12 11 9
+          f 16 11 12
+          f 16 15 11
+          f 14 10 11
+          f 14 11 15
+          f 14 13 10
+          f 13 9 10
+          f 13 15 16
+          f 13 14 15
+          f 13 16 9
+          f 16 12 9
+          EOF
+          dotnet run --project src/HullForge.Cli/HullForge.Cli.csproj --configuration Release --no-build -- \
+            decompose /tmp/smoke.obj --out /tmp/smoke-hulls-1.json --report | tee /tmp/smoke-report.txt
+          dotnet run --project src/HullForge.Cli/HullForge.Cli.csproj --configuration Release --no-build -- \
+            decompose /tmp/smoke.obj --out /tmp/smoke-hulls-2.json
+          grep -q "^Hulls: 2$" /tmp/smoke-report.txt
+          cmp /tmp/smoke-hulls-1.json /tmp/smoke-hulls-2.json
 
   pack:
     name: Pack

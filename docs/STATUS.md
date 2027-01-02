@@ -1,6 +1,6 @@
 # HullForge status
 
-Last updated: 2027-01-01 (M9 complete).
+Last updated: 2027-01-01 (M10 complete).
 
 A new session should read `docs/DESIGN.md` first, then this file, and work
 on exactly one milestone from DESIGN.md section 10.
@@ -304,6 +304,63 @@ on exactly one milestone from DESIGN.md section 10.
   empirically-measured threshold values on the Torus fixture (0.01 merges nothing, 0.05
   merges to one hull), not asserted from a formula.
 
+- M10 (CLI): `hullforge decompose <in.obj|in.gltf|in.glb> --out <hulls.obj|hulls.json>
+  [options]` implemented in full against `src/HullForge.Cli` (previously an empty stub):
+  `CliOptions.TryParse`/`HelpText` (every `DecompositionOptions` field as a flag, defaulting
+  from `DecompositionOptions.Default`, plus `--sl`/`--physics-convex-out`/`--report`/`--help`),
+  `ModelMeshLoader` (dispatches to LibreMetaverse.ModelFormats' `ObjLoader`/`GltfLoader` by
+  extension, combining every `ModelPrim`'s faces with a single uniform
+  Position+Rotation+Scale transform - correct for both loaders despite their different
+  conventions, since `ObjLoader`'s unset-default transform degenerates harmlessly into the
+  same general rule `GltfLoader`'s real per-node transform needs), `HullOutputWriter` (.obj/
+  .json, `CultureInfo.InvariantCulture` throughout, a hand-rolled OBJ writer and fixed-
+  property-order `System.Text.Json` DTOs for both to be byte-deterministic), and `Program.Main`
+  orchestrating load -> decompose -> write -> optional `--sl` physics_convex -> optional
+  `--report`, with exit codes 0/1/2/3 (success / bad arguments / input load failure /
+  decomposition failure or cancellation) per DESIGN.md section 10's acceptance. Explicit
+  decision this session (asked and answered, not assumed): DESIGN.md section 2.1's dependency
+  table lists `HullForge.Cli` as depending on `HullForge` + `LibreMetaverse.ModelFormats` only,
+  not `HullForge.LibreMetaverse` - kept literally. `PhysicsConvexWriter` hand-rolls the
+  `physics_convex` block's quantization and `OSDMap` construction directly in `HullForge.Cli`,
+  reusing LibreMetaverse's own `Helpers.ZCompressOSD`/`OSDParser` (already transitive through
+  `LibreMetaverse.ModelFormats`, now depended on explicitly since they're used directly) rather
+  than adding a reference to `HullForge.LibreMetaverse`'s `PhysicsConvexCodec`, which already
+  has this logic. This duplicates that logic, on purpose, per that decision; `PhysicsConvexWriter`
+  also checks the 256-hull/256-vertex-per-hull limits itself before encoding (matching
+  `PhysicsConvexCodec.Encode`'s own `Validate()` call), since `--sl`'s upfront clamp on
+  `MaxHulls`/`MaxVerticesPerHull` does not guarantee the merge phase lands at or under either
+  cap (`Merge.ReduceToMaxCount` can exit above its target if its queue exhausts first) and
+  silently emitting a block the grid would reject is worse than failing with exit code 3.
+  Progress reporting reuses the M7/M5 lesson already recorded below (plain `System.Progress<T>`
+  reorders or drops callbacks without a captured `SynchronizationContext`, true of a console
+  app): `Program.cs` has its own `SynchronousProgress<T>`, invoking inline on `Decompose`'s own
+  calling thread, writing `[Stage] pct% - operation` lines to stderr. New CI step ("Run the CLI
+  smoke test", same `ubuntu-latest`/`8.0.x` single-leg gating as the samples step, same reason -
+  `HullForge.Cli` targets net8.0 only) generates a two-disjoint-box OBJ inline (not committed,
+  per DESIGN.md section 7.2/M5's test-model decision), runs the CLI twice, and checks both the
+  `--report` hull count and that the two runs' `.json` output is byte-identical - two boxes
+  specifically because a single convex shape always decomposes to exactly one hull regardless
+  of ordering, so it cannot exercise the "deterministic output across two runs" claim the way a
+  genuinely multi-hull result can. Same determinism property re-verified locally beyond CI's one
+  fixture: byte-identical `.obj`, `.json`, and `.physics_convex` output across two full runs on
+  the two-box fixture (2 hulls), and the CLI's own `physics_convex` output decoded correctly
+  through LibreMetaverse's own `MeshFoundry.MeshSubMeshAsConvexHulls` in a disposable one-off
+  check (written, run, confirmed, deleted - never committed). Found and fixed along the way, in
+  the core `HullForge` package rather than the CLI (see Verified below for the wrong first
+  attempt an advisor review caught): `VhacdDecomposer`'s `VolumeErrorPercent` formula did not
+  take the mesh volume's magnitude before comparing, so a mesh with inconsistent or globally
+  inverted winding (which `MeshValidator` does not check or repair - DESIGN.md section 6's
+  table has no such row) reported a large spurious error instead of the true one; this is a
+  pre-existing defect the CLI surfaced by accepting less-curated input than the core test
+  fixtures, not a CLI bug itself. New test `VolumeErrorPercent_is_unaffected_by_an_inverted_winding_input`
+  pins this by comparing the statistic across right-side-out and inverted
+  versions of the same mesh, not just asserting non-negative (which the wrong first fix would
+  also have passed). README's Status section updated to drop "not yet implemented" for
+  `HullForge.LibreMetaverse`/`HullForge.Cli`. 1 new core test (the volume-error regression)
+  brings `HullForge.Tests` to 213 on net8/9/10, 209 on net481; `HullForge.LibreMetaverse.Tests`
+  is unchanged at 26 (the CLI has its own project but no test project of its own this
+  milestone - see Open problems).
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -381,6 +438,20 @@ on exactly one milestone from DESIGN.md section 10.
   own cross-check against a live `MeshFoundry` instance (not just against hand-derived
   expected bytes) passes with a two-quantum tolerance that absorbs exactly that asymmetry.
 
+- **Abs'ing only the final numerator-minus-denominator difference is not the same fix as abs'ing
+  the mesh volume before comparing, and the two differ by 400 percentage points on a real
+  input, not just in theory.** `VolumeErrorPercent`'s formula needs `meshVolume`'s *magnitude*
+  compared against `hullVolumeTotal` (itself already unsigned): on the CLI's inverted-winding
+  box (hull volume +8, signed mesh volume -8), the correct computation is
+  `|8 - |-8|| / |-8| * 100 = 0%`. An advisor review caught that the fix drafted first -
+  `Math.Abs(hullVolumeTotal - meshVolume) / Math.Abs(meshVolume) * 100` - still subtracts the
+  positive hull volume from the *signed* (negative) mesh volume before taking any absolute
+  value, giving `|8 - (-8)| / 8 * 100 = 200%`: a different wrong answer (the original bug gave
+  -200%), not a corrected one. A regression test asserting only "non-negative" passed against
+  both the bug and this near-miss, which is why the real test compares the statistic across a
+  mesh and its winding-inverted twin for equality, not just a sign check. Caught before commit,
+  not after.
+
 ## Assumed (not yet verified)
 
 - The simulator rejects or truncates more than 256 hulls (wiki statement only).
@@ -406,33 +477,23 @@ on exactly one milestone from DESIGN.md section 10.
   as of M9 (`docs/LMV-PR.md`) but not submitted or approved by the owner;
   route 2 of 2.4 (`PhysicsConvexCodec.ReplaceInAsset`) ships regardless and
   does not depend on the answer.
+- `HullForge.Cli` has no dedicated test project (`CliOptions`/`ModelMeshLoader`/
+  `HullOutputWriter`/`PhysicsConvexWriter`/`Program` are verified by extensive manual runs this
+  session - `--help`, every flag combination, `--sl` with independent LibreMetaverse-decoder
+  cross-check, glTF node-transform combining, determinism via byte comparison on single- and
+  multi-hull input, and every error exit path - plus the CI smoke test, but none of that is
+  unit-tested). Not blocking M10's own DESIGN.md acceptance bar (CI smoke test, `--help`
+  completeness, determinism), which is met; worth a look if a future milestone has spare time.
 
 ## Exact next step
 
-Start M10 (CLI) in a fresh session: `hullforge decompose in.obj|in.gltf|in.glb
---out hulls.obj|hulls.json --report` with the core options as flags, `--sl`
-to apply the Second Life limits and emit the `physics_convex` block as a
-file (this is where `HullForge.LibreMetaverse.PhysicsConvexCodec.Encode`
-and `MeshPhysicsLimits` get their first caller outside tests), exit codes,
-progress on stderr. `src/HullForge.Cli` is currently an empty stub;
-`LibreMetaverse.ModelFormats`'s `IModelLoader` (Collada/glTF/OBJ) is the
-natural way in for `--sl`'s `ModelPrim`, matching `PhysicsShapes.ToTriangleMesh`'s
-existing contract. Acceptance per DESIGN.md: CI smoke test; `--help` lists
-every option with its default; deterministic output file bytes across two
-runs. Out of scope per DESIGN.md: benchmarks (M11), release (M12), Radegast
-(M13).
-
-Two gaps M7 left open, worth a look if a future session has spare time but
-not blocking M10's own work: DESIGN.md section 10's M7 acceptance asks for
-"cross-OS hashes committed and checked in CI" (not built - see the M7
-Done entry above for what exists instead) and for byte-identical results
-"for every fixture and option set" under parallelism (only checked for one
-fixture/option combination, `HollowCylinder` at `MaxHulls = 8` -
-`Results_are_identical_across_every_degree_of_parallelism`; the merged-
-golden comparison's default-options runs at every degree implicitly back
-this up for four more fixtures, since `MaxDegreeOfParallelism` defaults to
-0 and those tests passed, but that is incidental coverage, not a test
-written to check the claim directly across the full fixture set).
+Start M11 (benchmarks and property-test hardening) in a fresh session, per DESIGN.md section
+10. Two concrete carry-overs from M7/M10 to fold in if they fit the milestone's own scope once
+read: DESIGN.md section 10's M7 acceptance asks for "cross-OS hashes committed and checked in
+CI" (still not built - see the M7 Done entry for what exists instead) and for byte-identical
+results "for every fixture and option set" under parallelism (still only checked directly for
+one fixture/option combination, plus incidental coverage elsewhere - see the note below the M7
+entry). Out of scope per DESIGN.md: release (M12), Radegast (M13).
 
 ## Scratch references (not committed)
 

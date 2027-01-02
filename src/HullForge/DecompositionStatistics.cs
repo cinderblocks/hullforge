@@ -40,7 +40,7 @@ namespace HullForge
         /// <summary>Hull count before the merge phase reduced it toward <see cref="DecompositionOptions.MaxHulls"/>.</summary>
         public int HullCountBeforeMerge { get; }
 
-        /// <summary>|hullVolume - meshVolume| / meshVolume * 100, for the final hull set.</summary>
+        /// <summary>How far the hull set's total volume is from the mesh volume's magnitude, as a percentage of that magnitude. Never negative, and unaffected by the input mesh's winding.</summary>
         public double VolumeErrorPercent { get; }
 
         /// <summary>Wall-clock time spent in each <see cref="DecompositionStage"/>.</summary>

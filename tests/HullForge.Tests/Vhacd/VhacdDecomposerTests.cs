@@ -298,5 +298,40 @@ namespace HullForge.Tests.Vhacd
                 Assert.That(hull.Volume, Is.GreaterThan(0.0));
             }
         }
+
+        [Test]
+        public void VolumeErrorPercent_is_unaffected_by_an_inverted_winding_input()
+        {
+            // MeshValidator does not check or repair winding consistency (DESIGN.md section 6's behaviour
+            // table has no such row), so a mesh like this - globally inverted, but otherwise identical to
+            // the verified-correct Box() fixture - is realistic input, not a contrived one; FloodFill
+            // (the default FillMode here) does not depend on winding sign either (unlike Raycast, see the
+            // AabbTree.IntersectRayTriTwoSided sign-bug entry in STATUS.md), so this isolates the
+            // statistic's own sign handling rather than a voxelization difference.
+            //
+            // Asserting only ">= 0" here would pass even for a formula that flips a correct 0% into a
+            // wrong +200% (abs'ing only the final numerator-minus-denominator difference, rather than
+            // abs'ing the mesh volume before the subtraction, does exactly that); asserting the inverted
+            // mesh's error matches the right-side-out mesh's pins the actual claim - winding should not
+            // change the reported error at all.
+            TriangleMesh rightSideOut = MeshFixtures.Box();
+            ReadOnlySpan<int> original = rightSideOut.Indices.Span;
+            var inverted = new int[original.Length];
+            for (int t = 0; t < original.Length; t += 3)
+            {
+                inverted[t] = original[t];
+                inverted[t + 1] = original[t + 2];
+                inverted[t + 2] = original[t + 1];
+            }
+
+            var insideOut = new TriangleMesh(rightSideOut.Positions.Span, inverted);
+            var decomposer = new VhacdDecomposer();
+
+            DecompositionResult rightSideOutResult = decomposer.Decompose(rightSideOut);
+            DecompositionResult insideOutResult = decomposer.Decompose(insideOut);
+
+            Assert.That(insideOutResult.Statistics.VolumeErrorPercent,
+                Is.EqualTo(rightSideOutResult.Statistics.VolumeErrorPercent).Within(1e-9));
+        }
     }
 }
