@@ -8,8 +8,12 @@
     <Project Path="tests/HullForge.Tests/HullForge.Tests.csproj" />
     <Project Path="tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj" />
     <Project Path="tests/HullForge.Reference/HullForge.Reference.csproj" />
+    <Project Path="tests/HullForge.Cli.Tests/HullForge.Cli.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/HullForge.Samples/HullForge.Samples.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/HullForge.Benchmarks/HullForge.Benchmarks.csproj" />
   </Folder>
 </Solution>

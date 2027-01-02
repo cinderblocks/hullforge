@@ -3,6 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="LibreMetaverse.Assets" Version="3.5.2" />
     <PackageVersion Include="LibreMetaverse.ModelFormats" Version="3.5.2" />
     <PackageVersion Include="LibreMetaverse.PrimMesher" Version="3.5.2" />

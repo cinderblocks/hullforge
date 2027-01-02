@@ -8,7 +8,10 @@ namespace HullForge.Cli
 {
     internal static class Program
     {
-        private static int Main(string[] args)
+        // internal, not private: HullForge.Cli.Tests' fuzz test (M11) calls this directly in-process
+        // rather than spawning the built executable per trial, which matters when the trial count
+        // is in the hundreds. Still usable as the assembly's entry point either way.
+        internal static int Main(string[] args)
         {
             if (args.Length == 0 || args[0] is "-h" or "--help")
             {

@@ -1,6 +1,6 @@
 # HullForge status
 
-Last updated: 2027-01-01 (M10 complete).
+Last updated: 2027-01-02 (M11 complete).
 
 A new session should read `docs/DESIGN.md` first, then this file, and work
 on exactly one milestone from DESIGN.md section 10.
@@ -361,6 +361,76 @@ on exactly one milestone from DESIGN.md section 10.
   is unchanged at 26 (the CLI has its own project but no test project of its own this
   milestone - see Open problems).
 
+- M11 (benchmarks and property-test hardening): `benchmarks/HullForge.Benchmarks` (new project,
+  BenchmarkDotNet 0.15.8, net8.0, not packable) runs DESIGN.md section 7.6's named matrix - box,
+  torus, a ~65k-vertex sphere, at the Second Life viewer's Low/Normal (200,000/400,000) voxel
+  resolutions, at 1 thread and every processor - with `[MemoryDiagnoser]` tracking allocations.
+  A deliberately cut-down `RunStrategy.Monitoring` job (`LaunchCount=1`, `WarmupCount=1`,
+  `IterationCount=3`, `UnrollFactor=1`) keeps a by-hand run to ~2 minutes rather than the default
+  engine's much larger iteration/unroll budget, appropriate since the acceptance bar is "numbers
+  only, no regression gate yet" (DESIGN.md section 10), not statistical rigor. Results, methodology,
+  and machine description committed to `docs/BENCHMARKS.md`; the biggest finding (all-processors
+  beats 1 thread by ~1.8-2.7x on every mesh with real parallel work, consistent with M7's own
+  target, and a 65k-vertex mesh at Normal resolution allocates 3-4 GB and triggers multiple full
+  GCs per call) is also summarized in a new README "Performance" section, satisfying DESIGN.md's
+  "allocation budget documented in README" goal.
+
+  `tests/HullForge.Tests/Vhacd/VhacdDecomposerPropertyTests.cs` (new file) adds DESIGN.md section
+  7.4's first property-test bullet, the only one of its three not already covered elsewhere
+  (random corruptions: M2's `MeshRepairPropertyTests`; determinism: M5-M7's own decomposer tests):
+  random closed meshes - convex polytopes (random points placed by direction and radius, keeping
+  the resulting hull's aspect ratio "blobby" rather than letting a uniform-cube point cloud drift
+  into thin, needle-like outliers) and unions of 1-4 randomly placed, randomly sized boxes - keep
+  `VolumeErrorPercent` finite, non-negative, and well under 100%. Writing this test surfaced a
+  real finding, recorded below under Verified rather than hidden behind a loose tolerance chosen
+  without explanation: the tolerances are deliberately wide (50%/90%) because a genuinely convex
+  input can legitimately report tens of percent of volume error at default `Resolution`, for
+  reasons that turned out to have nothing to do with this milestone's earlier M10 sign-bug fix.
+  A throwaway investigation file (written, run, findings recorded, then deleted - never
+  committed, same pattern M9 used for its own scratch verification) traced this to the
+  voxelize/shrink-wrap/rescale round trip's own quantization, confirmed non-monotonic in a box's
+  aspect ratio (half-extents (1,1,1) and (1,1,10) both measured 0.00% error at default
+  Resolution; (1,1,3), in between, measured 7.20%) rather than a smooth "more skew, more error"
+  trend - and confirmed this is not new: the underlying formula is the same one M6 already
+  verified against native V-HACD's merged-hull volumes within 2% on curated fixtures, so random,
+  less-curated convex input reporting a wider range is a property of the algorithm surfacing under
+  broader testing, not a new defect. Tolerances were set from real observed maxima (150-trial
+  scratch sweeps: 25.87% for polytopes, 53.37% for box unions) padded generously, not guessed or
+  tightened toward a round number. Said plainly, the way M6's entry handled DESIGN.md's
+  unexecutable "five open-source-viewer presets" phrase: a 90% tolerance satisfies section 7.4's
+  "keep volume error under tolerance" bullet in form, not in the tight-precision spirit a reader
+  might assume from that wording - the real content of what this milestone's testing found is in
+  the Verified entry below, not in the number 90 itself.
+
+  `tests/HullForge.Cli.Tests` (new project, net8.0 only - it tests `HullForge.Cli`, which is
+  net8.0-only itself) adds DESIGN.md's fuzz-loop goal: `Program.Main` (changed from `private` to
+  `internal`, with an `InternalsVisibleTo` in `HullForge.Cli.csproj`, so the test calls it
+  in-process 200 times instead of spawning the built executable per trial) against a known-good
+  OBJ fixture with 1-40 random byte-level mutations, asserting it never throws and always returns
+  one of the four documented exit codes. Passed on the first real run: `LibreMetaverse.ImportExport.
+  ObjLoader.LoadWithDiagnostics` already converts its own internal parse exceptions
+  (`InvalidDataException`, confirmed not an `IOException` subtype, so `Program.cs`'s existing
+  catch clause around mesh loading does not need to name it) into `ModelDiagnostic` entries rather
+  than throwing, which is exactly what a "diagnostics" load variant is for - `ModelMeshLoader.Load`
+  already relies on that contract, it was just never exercised with genuinely malformed bytes
+  before this milestone.
+
+  Adding a net8.0-only test project exposed a latent CI bug, fixed here rather than carried
+  forward: the existing per-TFM test step ran `dotnet test HullForge.slnx --framework
+  $TEST_FRAMEWORK` solution-wide, and on the net9.0/net10.0 legs (and the net481 step) this asked
+  VSTest for a build of `HullForge.Cli.Tests` at a framework it does not target, returning exit
+  code 1 ("test source file ... was not found") even though every test that actually ran still
+  reported "Passed!" - caught by actually running the exact CI command locally, not assumed safe
+  because the two pre-existing test projects were unaffected. Fixed by naming
+  `tests/HullForge.Tests` and `tests/HullForge.LibreMetaverse.Tests` explicitly in both the main
+  step and the net481 step instead of passing the whole `.slnx`; `HullForge.Cli.Tests` gets its
+  own new CI step ("Run the CLI fuzz test"), gated to the `ubuntu-latest`/`8.0.x` leg exactly like
+  the samples and CLI-smoke-test steps and for the same reason.
+
+  `HullForge.Tests` grows by 2 (the new decomposer property tests) to 215 on net8/9/10, 209 on
+  net481 (property tests stay excluded there, same as M2/M3's); `HullForge.LibreMetaverse.Tests`
+  unchanged at 26; `HullForge.Cli.Tests` is new, at 1.
+
 ## Verified (read from source, fetched, or found by running the code)
 
 - Quantization formula and block layout: `llmodel.cpp` `Decomposition::asLLSD`/`fromLLSD`.
@@ -452,6 +522,54 @@ on exactly one milestone from DESIGN.md section 10.
   mesh and its winding-inverted twin for equality, not just a sign check. Caught before commit,
   not after.
 
+- **`VolumeErrorPercent` can legitimately read tens of percent for an already-convex input at
+  default `Resolution`, and the variation is non-monotonic in the input's own shape - neither a
+  bug nor anything M10's sign-bug fix missed.** Found writing M11's new decomposer property test,
+  which originally assumed a convex polytope should decompose with error near zero: direct
+  measurement on a family of boxes at identical `Resolution=400,000` gave half-extents (1,1,1) ->
+  0.00%, (1,1,10) -> 0.00%, but (1,1,3), in between those two, -> 7.20%, with only one hull
+  output each time (no splitting happened in any of the three - the decomposer's own per-patch
+  completion test, `VoxelHull.IsComplete`, was satisfied immediately in every case). The two
+  statistics are genuinely different quantities: `IsComplete`'s `VolumeError` compares a voxel
+  patch's own convex-hull volume against its literal filled-voxel-cube volume (a proxy for "is
+  this patch's boundary already smooth"), while `DecompositionStatistics.VolumeErrorPercent`
+  compares the final output hull's volume against the *original continuous mesh's* volume - the
+  gap between the two is pure voxelize/shrink-wrap/rescale quantization, present even with zero
+  splitting, and which grid dimensions happen to land well or badly for a given box's exact
+  proportions is not a smooth function of aspect ratio.
+
+  A separate, sharper case surfaced by the same property test - a random 8-vertex convex
+  polytope (a skewed, octahedron-like hull, `TryValidate` confirmed `True`) whose
+  `hullCountBeforeMerge` stayed at 1420-1521 from `Resolution=400,000` all the way to 16,000,000,
+  with `VolumeErrorPercent` only falling from 16.28% to 5.33% over that same 40x resolution
+  increase - looked enough like a real defect (a genuinely convex input should not need 1400+
+  hulls, and should converge quickly with resolution if it is just quantization) that it was
+  checked against ground truth rather than assumed benign: the exact vertex set was written to
+  an OBJ and run through `tools/reference-vhacd` at the same options
+  (`-r 400000 -m 256`). Native V-HACD's own always-unmerged baseline pass reports
+  `"hullCountBeforeMerge": 1420` - an exact match to HullForge's figure, not merely a similar
+  one. This settles that specific case as a faithfully-reproduced property of the real
+  algorithm, not a port defect: V-HACD's per-patch concavity metric (hull-of-voxel-corners
+  volume vs. literal voxel-cube volume) can stay "unconvinced" a sharply-faceted but genuinely
+  convex shape is done splitting for a very long time, independent of which implementation runs
+  it. A second, broader investigation (random "blobby" - bounded-aspect-ratio, not needle-thin -
+  convex polytopes, and random unions of 1-4 boxes) measured maxima of 25.87% and 53.37%
+  respectively over 150 trials each, the latter mostly from cases where independently placed
+  boxes create real, substantial concavity (near-touching corners, overlap slivers), not
+  quantization at all - this broader claim rests on the same mechanism just confirmed, plus
+  M6's existing native cross-check of the merged case on curated fixtures, but was not itself
+  re-run against native for every trial, so treat "this generalizes" as well-supported, not
+  independently re-verified at the same strength as the 1420 figure above.
+
+  **Practical consequence for any future claim about accuracy**: "volume error" in this codebase
+  is a real, useful diagnostic, but is not a tight bound on fidelity for arbitrary input at
+  default options - a caller who needs a specific accuracy guarantee should measure on their
+  own representative geometry, not assume the low percentages the curated test fixtures show are
+  typical. `VhacdDecomposerPropertyTests`' own tolerances (50%/90%) and doc comment record this
+  in full; nothing was changed in `VhacdDecomposer`, `VoxelHull`, or the statistics formula
+  itself as a result, since there is no single-formula fix for "voxelization has finite
+  resolution."
+
 ## Assumed (not yet verified)
 
 - The simulator rejects or truncates more than 256 hulls (wiki statement only).
@@ -477,23 +595,32 @@ on exactly one milestone from DESIGN.md section 10.
   as of M9 (`docs/LMV-PR.md`) but not submitted or approved by the owner;
   route 2 of 2.4 (`PhysicsConvexCodec.ReplaceInAsset`) ships regardless and
   does not depend on the answer.
-- `HullForge.Cli` has no dedicated test project (`CliOptions`/`ModelMeshLoader`/
-  `HullOutputWriter`/`PhysicsConvexWriter`/`Program` are verified by extensive manual runs this
-  session - `--help`, every flag combination, `--sl` with independent LibreMetaverse-decoder
-  cross-check, glTF node-transform combining, determinism via byte comparison on single- and
-  multi-hull input, and every error exit path - plus the CI smoke test, but none of that is
-  unit-tested). Not blocking M10's own DESIGN.md acceptance bar (CI smoke test, `--help`
-  completeness, determinism), which is met; worth a look if a future milestone has spare time.
+- `HullForge.Cli` has a test project as of M11 (`HullForge.Cli.Tests`), but it holds exactly one
+  test - the corrupt-OBJ fuzz loop DESIGN.md's M11 goal asks for. `CliOptions`/`ModelMeshLoader`/
+  `HullOutputWriter`/`PhysicsConvexWriter` still have no unit tests of their own; they are
+  verified only by the extensive manual runs M10 did (`--help`, every flag combination, `--sl`
+  with independent LibreMetaverse-decoder cross-check, glTF node-transform combining,
+  determinism via byte comparison, every error exit path) plus the CI smoke test. Not blocking
+  any milestone's acceptance bar so far; worth a look if a future milestone has spare time.
 
 ## Exact next step
 
-Start M11 (benchmarks and property-test hardening) in a fresh session, per DESIGN.md section
-10. Two concrete carry-overs from M7/M10 to fold in if they fit the milestone's own scope once
-read: DESIGN.md section 10's M7 acceptance asks for "cross-OS hashes committed and checked in
-CI" (still not built - see the M7 Done entry for what exists instead) and for byte-identical
-results "for every fixture and option set" under parallelism (still only checked directly for
-one fixture/option combination, plus incidental coverage elsewhere - see the note below the M7
-entry). Out of scope per DESIGN.md: release (M12), Radegast (M13).
+Start M12 (Release 0.1.0) in a fresh session, per DESIGN.md section 10: a `CHANGELOG.md` entry
+(still at its M1 skeleton - 0.1.0 Unreleased, no real entries written yet), a final README pass,
+package READMEs (the root `README.md` is packed into every project per `Directory.Build.props`
+when a project has none of its own - confirm that is still the intended story, or give
+`HullForge.Cli`/`HullForge.LibreMetaverse` their own), `docs/RELEASING.md` with the trusted-
+publishing policy instructions, a dry run of the tag workflow via `workflow_dispatch`, then the
+owner pushes `v0.1.0`. Acceptance per DESIGN.md: packages produced by CI install into a fresh
+console app on net8.0 and net481 and decompose a cube.
+
+One carry-over from M7, still not picked up by M10 or M11: DESIGN.md section 10's M7 acceptance
+asks for "cross-OS hashes committed and checked in CI" (not built - see the M7 Done entry for
+what exists instead) and for byte-identical results "for every fixture and option set" under
+parallelism (still only checked directly for one fixture/option combination, plus incidental
+coverage elsewhere - see the note below the M7 entry). Not blocking M12; a release doesn't need
+it, but it would be a reasonable thing to fold into a post-0.1.0 maintenance pass. Out of scope
+per DESIGN.md: Radegast (M13).
 
 ## Scratch references (not committed)
 

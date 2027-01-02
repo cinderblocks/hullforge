@@ -46,15 +46,33 @@ jobs:
             9.0.x) echo "TEST_FRAMEWORK=net9.0" >> "$GITHUB_ENV" ;;
             10.0.x) echo "TEST_FRAMEWORK=net10.0" >> "$GITHUB_ENV" ;;
           esac
+      # Named projects, not the whole .slnx: HullForge.Cli.Tests (M11) targets net8.0 only (it
+      # tests HullForge.Cli, which itself is net8.0-only - see that project's own csproj comment),
+      # so a solution-wide `dotnet test --framework net9.0` (or net481, below) would ask VSTest for
+      # a `net9.0`/`net481` build of an assembly that never exists at that TFM; discovered directly
+      # (exit code 1, "test source file ... was not found", even though the two real test projects'
+      # own results still reported "Passed!") rather than assumed. HullForge.Cli.Tests gets its own
+      # step further down, gated to the one leg that actually builds it.
+      #
+      # IMPORTANT for whoever adds the next test project: a new project multi-targeted the same
+      # way as the two named below must be added to BOTH this invocation and the net481 one further
+      # down, explicitly - naming projects here means nothing happens automatically, and a project
+      # silently missing from both would build successfully and simply never run, with CI staying
+      # green throughout. A new single-TFM project instead needs its own gated step, like the CLI
+      # fuzz test's below.
       - shell: bash
-        run: dotnet test HullForge.slnx --configuration Release --no-build --framework $TEST_FRAMEWORK --logger "trx;LogFileName=TestResults.trx" --verbosity normal
+        run: |
+          dotnet test tests/HullForge.Tests/HullForge.Tests.csproj --configuration Release --no-build --framework $TEST_FRAMEWORK --logger "trx;LogFileName=TestResults.trx" --verbosity normal
+          dotnet test tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj --configuration Release --no-build --framework $TEST_FRAMEWORK --logger "trx;LogFileName=TestResults-LibreMetaverse.trx" --verbosity normal
       # net481 has no runtime on Linux or macOS and cannot be run there; this is its only
       # automated coverage. Runs once (not once per matrix.dotnet) since the TFM under test
       # does not depend on which SDK built it.
       - name: Test net481 (Windows only)
         if: runner.os == 'Windows' && matrix.dotnet == '10.0.x'
         shell: bash
-        run: dotnet test HullForge.slnx --configuration Release --no-build --framework net481 --logger "trx;LogFileName=TestResults-net481.trx" --verbosity normal
+        run: |
+          dotnet test tests/HullForge.Tests/HullForge.Tests.csproj --configuration Release --no-build --framework net481 --logger "trx;LogFileName=TestResults-net481.trx" --verbosity normal
+          dotnet test tests/HullForge.LibreMetaverse.Tests/HullForge.LibreMetaverse.Tests.csproj --configuration Release --no-build --framework net481 --logger "trx;LogFileName=TestResults-LibreMetaverse-net481.trx" --verbosity normal
       # Proves the README's own usage sample actually runs, not just compiles (which the build step
       # above already checked on every job). One job is enough; this has no OS- or SDK-specific logic.
       # Gated on the 8.0.x leg specifically, not 10.0.x: samples targets net8.0, and a 10.0.x-only leg
@@ -122,6 +140,13 @@ jobs:
             decompose /tmp/smoke.obj --out /tmp/smoke-hulls-2.json
           grep -q "^Hulls: 2$" /tmp/smoke-report.txt
           cmp /tmp/smoke-hulls-1.json /tmp/smoke-hulls-2.json
+      # DESIGN.md section 10's M11 goal: a short fuzz loop over corrupt OBJ files in the CLI test.
+      # Its own project (HullForge.Cli.Tests), not folded into the main per-TFM step above, since
+      # it targets net8.0 only - same single-leg gating as the samples/smoke-test steps and for the
+      # same reason.
+      - name: Run the CLI fuzz test
+        if: matrix.os == 'ubuntu-latest' && matrix.dotnet == '8.0.x'
+        run: dotnet test tests/HullForge.Cli.Tests/HullForge.Cli.Tests.csproj --configuration Release --no-build --verbosity normal
 
   pack:
     name: Pack

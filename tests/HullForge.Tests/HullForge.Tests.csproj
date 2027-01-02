@@ -25,6 +25,7 @@
          tests that need it are excluded from this target below. -->
     <Compile Remove="Geometry\MeshRepairPropertyTests.cs" />
     <Compile Remove="Hulls\ConvexHullPropertyTests.cs" />
+    <Compile Remove="Vhacd\VhacdDecomposerPropertyTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

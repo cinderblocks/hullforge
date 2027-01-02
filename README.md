@@ -61,6 +61,16 @@ A complete, runnable version of this (against a literal mesh instead of the
 `positions`/`indices` above) is in
 [`samples/HullForge.Samples`](samples/HullForge.Samples).
 
+## Performance
+
+HullForge is not yet allocation-tuned: decomposing a ~65k-vertex mesh at
+the Second Life viewer's Normal (400,000 voxel) resolution allocates on the
+order of 3-4 GB of managed memory and triggers multiple full GCs in a
+single call. Simple meshes are cheap (a box allocates well under 200 MB),
+but a caller decomposing many large meshes in a tight loop should expect
+real GC pressure today. See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for
+the full results table and machine description.
+
 ## License
 
 BSD-3-Clause. See [LICENSE.txt](LICENSE.txt). Third-party notices for the

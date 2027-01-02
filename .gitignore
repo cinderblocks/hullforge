@@ -12,3 +12,4 @@ riderModule.iml
 artifacts/
 *.trx
 /tools/reference-vhacd/build/
+BenchmarkDotNet.Artifacts/
